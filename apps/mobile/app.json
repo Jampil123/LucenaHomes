@@ -1,0 +1,67 @@
+{
+  "expo": {
+    "name": "KapitPondo",
+    "slug": "kapitpondo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/KP-Logo-icon.png",
+    "scheme": "kapitpondo",
+    "userInterfaceStyle": "light",
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/images/KP-Logo-adaptive-foreground.png",
+        "backgroundImage": "./assets/images/android-icon-background.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.johnp15.kapitpondo"
+    },
+    "web": {
+      "output": "single",
+      "favicon": "./assets/images/KP-Logo-icon.png"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FFFFFF",
+          "image": "./assets/images/KP-Logo.png",
+          "imageWidth": 200,
+          "ios": {
+            "image": "./assets/images/KP-Logo.png"
+          },
+          "android": {
+            "image": "./assets/images/KP-Logo.png",
+            "imageWidth": 200
+          }
+        }
+      ],
+      "expo-notifications",
+      "expo-image",
+      "expo-web-browser",
+      "expo-font",
+      "expo-status-bar",
+      "expo-sharing",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "largeHeap": true
+          }
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true,
+      "reactCompiler": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "019f2a45-ce9f-4787-b72c-7cd6620fc158"
+      }
+    }
+  }
+}

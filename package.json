@@ -1,0 +1,40 @@
+{
+  "name": "kapitpondo",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "services/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "dev:api": "npm run dev --workspace=api",
+    "dev:admin": "npm run dev --workspace=admin",
+    "dev:mobile": "npm run dev --workspace=KapitPondo",
+    "loadtest": "npm run loadtest --workspace=api",
+    "loadtest:live": "npm run loadtest:live --workspace=api",
+    "dev": "concurrently -n api,admin,mobile -c blue,green,magenta \"npm:dev:api\" \"npm:dev:admin\" \"npm:dev:mobile\""
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "overrides": {
+    "react-native-svg": "15.15.4",
+    "react": "19.2.3",
+    "react-dom": "19.2.3",
+    "react-native-reanimated": "4.5.1",
+    "react-native-worklets": "0.10.1"
+  },
+  "allowScripts": {
+    "unrs-resolver@1.12.2": true,
+    "protobufjs@7.6.6": true,
+    "@google/genai@2.21.0": true
+  }
+}

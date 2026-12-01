@@ -1,0 +1,27 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npx supabase *)",
+      "Bash(supabase --version)",
+      "Bash(supabase status *)",
+      "Read(//c/Users/HP/.supabase/**)",
+      "Read(//c/Users/HP/.supabase//**)",
+      "Bash(supabase db *)",
+      "Bash(supabase migration *)",
+      "Bash(node scripts/e2e-test.js)",
+      "Bash(netstat -ano)",
+      "Bash(node -e ' *)",
+      "Bash(Get-Content \"c:\\\\John Files\\\\capstone projects\\\\kapitpondo\\\\apps\\\\mobile\\\\app\\\\\\(auth\\)\\\\login.tsx\")",
+      "Bash(Select-Object -Skip 79)",
+      "Bash(netsh advfirewall *)",
+      "Bash(Get-Content \"c:\\\\John Files\\\\capstone projects\\\\kapitpondo\\\\services\\\\api\\\\src\\\\modules\\\\groups\\\\groups.service.js\")",
+      "Bash(Select-Object -Last 5)",
+      "Bash(Get-Content \"c:\\\\John Files\\\\capstone projects\\\\kapitpondo\\\\services\\\\api\\\\src\\\\modules\\\\groups\\\\groups.routes.js\")",
+      "PowerShell(cd \"c:\\\\John Files\\\\kapitpondo\\\\apps\\\\mobile\"; npx expo export --platform web --output-dir \"$env:TEMP\\\\expo-export-tmp\" 2>&1 | Select-Object -First 10)",
+      "Read(//c/John Files/capstone projects/kapitpondo/**)",
+      "Bash(exit 0)",
+      "Bash(npx expo *)",
+      "Bash(npx eas *)"
+    ]
+  }
+}

@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * {
+    font-family: Poppins_400Regular;
+  }
+  .font-medium {
+    font-family: Poppins_500Medium;
+  }
+  .font-semibold {
+    font-family: Poppins_600SemiBold;
+  }
+  .font-bold {
+    font-family: Poppins_700Bold;
+  }
+  .font-extrabold {
+    font-family: Poppins_800ExtraBold;
+  }
+}
+
+/* Web: drop the browser's focus outline / tap flash on fields; the field's own styling shows focus. */
+input,
+textarea,
+select {
+  outline: none !important;
+  -webkit-tap-highlight-color: transparent;
+}
