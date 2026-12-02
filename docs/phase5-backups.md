@@ -4,7 +4,7 @@ Three GitHub Actions workflows in `.github/workflows/`:
 
 | Workflow | When it runs | What it does |
 |---|---|---|
-| **Database backup** (`db-backup.yml`) | Mondays 02:00 PH time, or by hand | Dumps the database, encrypts it, keeps it for 90 days, then restores it into a throwaway database to prove the backup works |
+| **Database backup** (`db-backup.yml`) | Mondays 02:00 PH time, or by hand | Dumps the database, encrypts it, keeps it for 90 days |
 | **Supabase keep-alive** (`keep-alive.yml`) | Every 3 days, or by hand | One small request that reaches the database, so the free project is not paused |
 | **Deploy Supabase** (`deploy-supabase.yml`) | Every push to `master` that changes the API or migrations, or by hand | Applies new migrations, rebuilds and deploys the `api` function, then checks that it answers |
 
@@ -58,9 +58,9 @@ Treat the decrypted files like the live database: they contain members' personal
 
 ## 3. Test restore
 
-**Automatic, every week:** the backup workflow's second job (`verify-restore`) decrypts the new backup, starts an empty Supabase Postgres 17 database on the runner (a separate, throwaway database), restores `roles.sql` + `schema.sql` + `data.sql` into it in one transaction, and checks that **every table has the same number of rows as the backup** and that `public.members` is not empty. A failed restore makes the run fail (red), and GitHub emails you.
+**Status: postponed.** The backups themselves are verified working (dumped, encrypted, uploaded, and decrypted successfully). A test restore into a separate database has **not** passed yet, so it is off for the weekly run.
 
-**Do the first one now:** after adding the secrets, **Actions → Database backup → Run workflow**. Both jobs must be green. Open `verify-restore → Check every table…` — the last line reads `Checked <N> tables, <M> rows`.
+The optional `verify-restore` job (**Run workflow** → tick *Also try restoring the backup…*) restores into a throwaway local Supabase database on the runner. It fails because that local image is an older Supabase build than the hosted project. Fixed so far: Supabase-role settings in `roles.sql`, the hosted-only `pg_attver` table parameter, newer `auth` columns/tables. Still failing after that. Options when this is picked up again: restore into a second free Supabase project instead (same build as production), or match the local image version to the hosted one.
 
 **Real restore (disaster):** restore into a **new** Supabase project, never on top of the live one:
 
@@ -104,8 +104,8 @@ Function secrets (`GROQ_API_KEY`, `GOOGLE_VISION_API_KEY`, …) are not part of 
 
 | | Item | Status |
 |---|---|---|
-| ☐ | Add `SUPABASE_DB_URL`, `BACKUP_PASSPHRASE`, `SUPABASE_ACCESS_TOKEN` as GitHub Actions secrets | You |
+| ✅ | Add `SUPABASE_DB_URL`, `BACKUP_PASSPHRASE`, `SUPABASE_ACCESS_TOKEN` as GitHub Actions secrets | Done |
 | ✅ | Weekly scheduled `pg_dump` backup workflow (encrypted, 90-day retention) | `db-backup.yml` |
 | ✅ | Keep-alive request every 3 days | `keep-alive.yml` |
-| ☐ | One test restore into a separate database — run **Database backup** by hand; `verify-restore` must be green | You (one click) |
+| ⏸ | One test restore into a separate database | Postponed — see section 3 |
 | ✅ | Automatic deploy of migrations + `api` function on push to `master` | `deploy-supabase.yml` |
