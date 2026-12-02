@@ -46,6 +46,7 @@ Set these under **Settings → Variables and Secrets** for both **Production** a
 | `EXPO_PUBLIC_SUPABASE_ANON_KEY` | The **publishable** key (`sb_publishable_…`), same as above |
 | `EXPO_PUBLIC_API_URL` | `https://yenwoppfnkgjorjemzyy.supabase.co/functions/v1` — **no `/api`** at the end (the app adds it to every path) |
 | `EXPO_PUBLIC_GIPHY_API_KEY` | Optional — GIPHY key for chat stickers. Leave empty to turn stickers off. Like every `EXPO_PUBLIC_` value it ends up in the website, so use a GIPHY key meant for client apps. |
+| `EXPO_PUBLIC_ANDROID_APK_URL` | Optional — download link of the Android APK. When set, Android visitors see a **Get the KapitPondo Android app** banner ("Not now" hides it for 14 days on that browser). Leave empty to hide the banner. |
 
 `EXPO_PUBLIC_API_PORT` is only for local development; don't set it.
 
@@ -98,5 +99,7 @@ The mobile web build is a Progressive Web App: iPhone (and Android) users can ad
 **Check after deploying:** Chrome desktop → DevTools → **Application** → *Manifest* shows no errors and *Service workers* shows `sw.js` activated. Turn on *Offline* and reload: the app still opens (data screens show their usual "network" error).
 
 **Updates:** every deploy is picked up on the next app launch — pages are fetched from the network first, and the build files have new names each build. If a change ever needs to clear all cached files, rename `CACHE` in `sw.js` (e.g. `kapitpondo-v2`).
+
+**Android visitors** are pointed to the APK by a banner at the top of the web app when `EXPO_PUBLIC_ANDROID_APK_URL` is set (see Environment variables). iPhone visitors never see it.
 
 **Not included yet:** push notifications for the web/iPhone version. The phone app uses Expo push, which doesn't work in a browser; web push needs VAPID keys, a subscription table and sending from the server.

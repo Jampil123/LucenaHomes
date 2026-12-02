@@ -14,6 +14,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { AuthProvider, useAuth } from "../src/context/AuthContext";
 import { ToastHost } from "../src/components/ui/Toast";
 import { LoadingState } from "../src/components/shared/LoadingState";
+import { AndroidAppBanner } from "../src/components/shared/AndroidAppBanner";
 import "../global.css";
 
 SplashScreen.preventAutoHideAsync();
@@ -51,6 +52,7 @@ function RootNavigator() {
 
   return (
     <View style={{ flex: 1 }}>
+      <AndroidAppBanner />
       <Stack screenOptions={{ animation: Platform.OS === "web" ? "none" : "default" }}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
         {/* No slide between signed-in and signed-out: the page being left would show while it animates away. */}
