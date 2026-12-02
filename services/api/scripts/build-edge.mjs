@@ -32,7 +32,9 @@ const PATCHES = [
 ];
 
 const NODE_BUILTINS = new Set(['crypto', 'buffer', 'url', 'path', 'fs', 'util', 'events']);
-const PSGC_VERSION = JSON.parse(fs.readFileSync(path.resolve(HERE, '../../../node_modules/psgc/package.json'), 'utf8')).version;
+// From the lockfile, so the build also works without `npm install` (e.g. in the deploy workflow).
+const PSGC_VERSION = JSON.parse(fs.readFileSync(path.resolve(HERE, '../../../package-lock.json'), 'utf8'))
+  .packages['node_modules/psgc'].version;
 
 function walk(dir, acc = []) {
   for (const f of fs.readdirSync(dir)) {
