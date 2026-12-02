@@ -32,6 +32,12 @@ export async function listDirectMessages(
   return res.messages ?? [];
 }
 
+/** GET /api/groups/:groupId/direct-messages/latest — my newest message with each member, keyed by their member id. */
+export async function listLatestDirectMessages(groupId: string) {
+  const res = await api.get<{ latest: Record<string, DirectMessage> }>(`/api/groups/${groupId}/direct-messages/latest`);
+  return res.latest ?? {};
+}
+
 /** POST /api/groups/:groupId/direct-messages — the realtime INSERT event, not this response, is what appends to the UI. */
 export function sendDirectMessage(groupId: string, recipientId: string, body: string, imageUrl?: string | null) {
   return api.post<{ message: DirectMessage }>(`/api/groups/${groupId}/direct-messages`, {

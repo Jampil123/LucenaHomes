@@ -13,10 +13,17 @@ import { getChatReads, markChatRead, listRoomReaders, type ChatConversation, typ
  */
 const watch = (groupId: string | undefined) => (groupId ? { table: 'chat_reads', filter: `group_id=eq.${groupId}` } : null);
 
-/** The caller's own marks, and each DM partner's mark on their side of it. */
-export function useChatReads(groupId: string | undefined) {
+/**
+ * The caller's own marks, and each DM partner's mark on their side of it.
+ * Pass `ownMemberId` when only `mine` is used: it then refetches on the caller's own marks only,
+ * not every time anyone in the group reads something (each of those refetches is an API call).
+ */
+export function useChatReads(groupId: string | undefined, ownMemberId?: string) {
   const fn = useCallback(() => (groupId ? getChatReads(groupId) : Promise.resolve<ChatReads>({ mine: {}, theirs: {} })), [groupId]);
-  return useQuery(fn, [groupId], watch(groupId));
+  const realtime = ownMemberId
+    ? (groupId ? { table: 'chat_reads', filter: `member_id=eq.${ownMemberId}` } : null)
+    : watch(groupId);
+  return useQuery(fn, [groupId], realtime);
 }
 
 // Marks made on this device, applied at once so the chat list never waits on
@@ -42,7 +49,7 @@ function later(a: string | undefined, b: string | undefined) {
 /** The caller's read marks: the server's, overlaid with any newer ones made on this device. */
 export function useMyChatReads(groupId: string | undefined) {
   const { member } = useAuth();
-  const reads = useChatReads(groupId);
+  const reads = useChatReads(groupId, member?.id);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const key = groupId && member?.id ? localKey(member.id, groupId) : null;
 

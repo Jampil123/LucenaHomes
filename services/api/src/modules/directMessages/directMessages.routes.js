@@ -8,6 +8,18 @@ const { notify } = require('../../lib/notifications');
 
 const MAX_BODY_LEN = 2000; // mirrors the DB check constraint in 0050_direct_messages.sql
 
+// GET /api/groups/:groupId/direct-messages/latest — { latest: { [otherMemberId]: message } }.
+// Must stay above /:otherMemberId, or "latest" would be read as a member id.
+router.get('/groups/:groupId/direct-messages/latest', requireAuth,
+  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  async (req, res, next) => {
+    try {
+      const latest = await service.latestPerConversation({ groupId: req.params.groupId, memberId: req.member.id });
+      res.json({ latest });
+    } catch (err) { next(err); }
+  }
+);
+
 // GET /api/groups/:groupId/direct-messages/:otherMemberId?limit=&before=<ISO>
 // Any active member can open a conversation with any other active member —
 // that's the point of "Contact an officer"/"Members" (an officer is just a

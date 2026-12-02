@@ -23,6 +23,8 @@ import { AppState } from 'react-native';
 import { ApiError } from '../api/client';
 import { supabase } from '../lib/supabase';
 
+const FOREGROUND_REFETCH_AFTER_MS = 60_000;
+
 interface QueryState<T> {
   data: T | null;
   loading: boolean;
@@ -44,11 +46,13 @@ export function useQuery<T>(
 ) {
   const [state, setState] = useState<QueryState<T>>({ data: null, loading: true, error: null });
   const mounted = useRef(true);
+  const lastFetchedAt = useRef(0);
 
   const refetch = useCallback(async () => {
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
       const data = await fn();
+      lastFetchedAt.current = Date.now();
       if (mounted.current) setState({ data, loading: false, error: null });
     } catch (e) {
       const err = e instanceof ApiError ? e : new ApiError(0, (e as Error).message);
@@ -71,9 +75,11 @@ export function useQuery<T>(
   // the app is relaunched. Refetching on every foreground transition is a
   // blunter fix than reconnecting the socket directly, but it means no screen
   // is ever more than one foreground away from correct.
+  // Skipped when the data is under a minute old: a quick app switch shouldn't re-run every mounted query
+  // (each refetch is a billed API call), and Realtime keeps open screens current anyway.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active' && mounted.current) refetch();
+      if (next === 'active' && mounted.current && Date.now() - lastFetchedAt.current > FOREGROUND_REFETCH_AFTER_MS) refetch();
     });
     return () => sub.remove();
   }, [refetch]);

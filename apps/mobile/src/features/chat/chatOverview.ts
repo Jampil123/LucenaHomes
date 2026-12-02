@@ -5,7 +5,7 @@ import { useActiveGroup } from '@/context/GroupContext';
 import { can } from '@/constants/roles';
 import { useMemberDirectory } from './chatCache';
 import { listMessages } from '@/api/messages';
-import { listDirectMessages, type DirectMessage } from '@/api/directMessages';
+import { listLatestDirectMessages, type DirectMessage } from '@/api/directMessages';
 import { useAnnouncements } from '@/features/announcements/announcements.hooks';
 import { useMyChatReads, isUnread } from './chatSeen';
 
@@ -34,14 +34,10 @@ export function useChatOverview(groupId: string | undefined) {
   const announcements = useAnnouncements(groupId);
 
   const others = (directory.data ?? []).filter((m) => m.member_id !== member?.id);
-  const otherIds = others.map((m) => m.member_id).join(',');
+  // One request for every conversation's latest message (not one per member) — this hook runs whenever a group is open.
   const lastDms = useQuery(
-    async () => {
-      const ids = otherIds ? otherIds.split(',') : [];
-      const pages = await Promise.all(ids.map((id) => listDirectMessages(groupId!, id, { limit: 1 }).catch(() => [] as DirectMessage[])));
-      return Object.fromEntries(ids.map((id, i) => [id, pages[i][0]])) as Record<string, DirectMessage | undefined>;
-    },
-    [groupId, otherIds],
+    () => listLatestDirectMessages(groupId!) as Promise<Record<string, DirectMessage | undefined>>,
+    [groupId],
     { table: 'direct_messages', filter: groupFilter, event: 'INSERT' },
   );
 

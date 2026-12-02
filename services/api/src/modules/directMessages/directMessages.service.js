@@ -40,6 +40,28 @@ async function listConversation({ groupId, memberId, otherId, limit, before }) {
   return data;
 }
 
+// Bounds the scan; far more history than any group's chat list ever needs to find each partner's latest.
+const LATEST_SCAN_LIMIT = 1000;
+
+// The newest message in each of the caller's conversations, keyed by the other member's id —
+// one query for the chat list's unread badge instead of one request per member.
+async function latestPerConversation({ groupId, memberId }) {
+  const { data, error } = await supabase
+    .from('direct_messages')
+    .select('id, group_id, sender_id, recipient_id, sender_name, body, image_url, created_at')
+    .eq('group_id', groupId)
+    .or(`sender_id.eq.${memberId},recipient_id.eq.${memberId}`)
+    .order('created_at', { ascending: false })
+    .limit(LATEST_SCAN_LIMIT);
+  if (error) throw error;
+  const latest = {};
+  for (const m of data) {
+    const other = m.sender_id === memberId ? m.recipient_id : m.sender_id;
+    if (!latest[other]) latest[other] = m;
+  }
+  return latest;
+}
+
 async function sendDirectMessage({ groupId, senderId, senderName, recipientId, body, imageUrl }) {
   const { data, error } = await supabase
     .from('direct_messages')
@@ -53,4 +75,4 @@ async function sendDirectMessage({ groupId, senderId, senderName, recipientId, b
   return data;
 }
 
-module.exports = { isActiveMember, listConversation, sendDirectMessage };
+module.exports = { isActiveMember, listConversation, latestPerConversation, sendDirectMessage };

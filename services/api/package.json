@@ -7,7 +7,8 @@
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "loadtest": "node scripts/load-test-50.js all",
-    "loadtest:live": "node scripts/load-test-50.js all --verbose"
+    "loadtest:live": "node scripts/load-test-50.js all --verbose",
+    "build:edge": "node scripts/build-edge.mjs"
   },
   "engines": {
     "node": "22.x"

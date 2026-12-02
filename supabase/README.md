@@ -36,8 +36,11 @@ files that have already been applied to a shared database.
 supabase db reset      # local
 ```
 
-The reset also runs `seed_admin.sql`, which creates the platform
-admin (`admin@kapitpondo.local` / `Admin1234` — development only).
+The platform admin is **not** created automatically. `seed_admin.sql` is
+**development only** — never run it on the production project (re-running it
+resets the admin's password). To create the admin on a local database, set
+`SEED_ADMIN_PASSWORD` (see `supabase/.env.example`) and follow the instructions
+at the top of `seed_admin.sql`; the script stops if the variable is missing.
 
 ## History
 
