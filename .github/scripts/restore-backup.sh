@@ -39,9 +39,9 @@ perl -ne '
   my ($t, $cols) = ($1, $2);
   my ($s, $n) = map { my $x = $_; $x =~ s/^"|"$//g; $x } split /\./, $t, 2;
   next if $s eq "public";
-  print qq{CREATE SCHEMA IF NOT EXISTS "$s";
+  print qq{CREATE SCHEMA IF NOT EXISTS "$s"; GRANT USAGE ON SCHEMA "$s" TO postgres;
 };
-  print qq{DO \$\$BEGIN IF to_regclass(\x27"$s"."$n"\x27) IS NULL THEN CREATE TABLE "$s"."$n" (); RAISE WARNING \x27added table $s.$n\x27; END IF; END\$\$;\n};
+  print qq{DO \$\$BEGIN IF to_regclass(\x27"$s"."$n"\x27) IS NULL THEN CREATE TABLE "$s"."$n" (); GRANT ALL ON TABLE "$s"."$n" TO postgres; RAISE WARNING \x27added table $s.$n\x27; END IF; END\$\$;\n};
   for my $c (split /\s*,\s*/, $cols) {
     $c =~ s/^"|"$//g;
     print qq{DO \$\$BEGIN IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=\x27$s\x27 AND table_name=\x27$n\x27 AND column_name=\x27$c\x27) THEN ALTER TABLE "$s"."$n" ADD COLUMN "$c" text; RAISE WARNING \x27added column $s.$n.$c\x27; END IF; END\$\$;\n};
