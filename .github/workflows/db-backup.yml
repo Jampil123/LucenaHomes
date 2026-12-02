@@ -79,6 +79,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      - uses: actions/checkout@v4
+
       - uses: actions/download-artifact@v4
         with:
           name: ${{ needs.backup.outputs.name }}
@@ -104,14 +106,7 @@ jobs:
           supabase db start
 
       - name: Restore the backup into it
-        run: |
-          DB=$(docker ps --filter 'name=supabase_db_' --format '{{.Names}}' | head -1)
-          { cat restore/roles.sql restore/schema.sql
-            echo 'SET session_replication_role = replica;'
-            cat restore/data.sql
-          } | docker exec -i -e PGPASSWORD=postgres "$DB" \
-                psql -h localhost -U postgres -d postgres --single-transaction -v ON_ERROR_STOP=1 -q > /dev/null
-          echo "Restore finished without errors"
+        run: bash .github/scripts/restore-backup.sh
 
       - name: Check every table has the same number of rows as the backup
         run: |
