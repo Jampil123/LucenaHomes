@@ -32,6 +32,13 @@ jobs:
           [ -n "$SUPABASE_DB_URL" ] || { echo "::error::Secret SUPABASE_DB_URL is not set"; exit 1; }
           [ -n "$BACKUP_PASSPHRASE" ] || { echo "::error::Secret BACKUP_PASSPHRASE is not set"; exit 1; }
 
+      - uses: actions/checkout@v4
+
+      - name: Check the database connection string
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: bash .github/scripts/check-db-url.sh
+
       - uses: supabase/setup-cli@v1
         with:
           version: 2.108.0 # pinned: v3 renamed --db-url; upgrade deliberately

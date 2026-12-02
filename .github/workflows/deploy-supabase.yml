@@ -12,6 +12,7 @@ on:
       - 'services/api/scripts/build-edge.mjs'
       - 'supabase/functions/api/**'
       - 'supabase/migrations/**'
+      - '.github/scripts/check-db-url.sh'
       - '.github/workflows/deploy-supabase.yml'
   workflow_dispatch:
 
@@ -39,6 +40,11 @@ jobs:
         run: |
           [ -n "$SUPABASE_ACCESS_TOKEN" ] || { echo "::error::Secret SUPABASE_ACCESS_TOKEN is not set"; exit 1; }
           [ -n "$SUPABASE_DB_URL" ] || { echo "::error::Secret SUPABASE_DB_URL is not set"; exit 1; }
+
+      - name: Check the database connection string
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: bash .github/scripts/check-db-url.sh
 
       - uses: actions/setup-node@v4
         with:
