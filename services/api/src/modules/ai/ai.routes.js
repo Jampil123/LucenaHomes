@@ -1,13 +1,13 @@
 // services/api/src/modules/ai/ai.routes.js
 // KapitPondo — member-facing AI feature: proof-photo field extraction. See
-// integrations/ai/gemini.js for the actual Gemini call and the hard rule
+// integrations/ai/groq.js for the actual Groq call and the hard rule
 // it's built around: the AI never computes, verifies, or posts money — it
 // only reads and structures a draft.
 const express = require('express');
 const router = express.Router();
 const requireAuth = require('../../middleware/auth');
 const requireGroupRole = require('../../middleware/requireGroupRole');
-const { structureProofImage } = require('../../integrations/ai/gemini');
+const { structureProofImage } = require('../../integrations/ai/groq');
 
 const ALL_ROLES = ['member', 'treasurer', 'auditor', 'owner'];
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -15,9 +15,9 @@ const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 // photo, small enough to stay well under Express's json body limit (app.js).
 const MAX_IMAGE_BASE64_LEN = 8 * 1024 * 1024 * 1.4;
 
-function requireGeminiConfigured(req, res, next) {
-  if (!process.env.GEMINI_API_KEY) {
-    return res.status(501).json({ error: 'AI features are not configured yet — set GEMINI_API_KEY.' });
+function requireAiConfigured(req, res, next) {
+  if (!process.env.GROQ_API_KEY) {
+    return res.status(501).json({ error: 'AI features are not configured yet — set GROQ_API_KEY.' });
   }
   next();
 }
@@ -29,7 +29,7 @@ function requireGeminiConfigured(req, res, next) {
 // anything posts to the ledger.
 router.post('/groups/:groupId/ai/structure-proof', requireAuth,
   requireGroupRole(ALL_ROLES),
-  requireGeminiConfigured,
+  requireAiConfigured,
   async (req, res, next) => {
     try {
       const { image_base64, media_type } = req.body;

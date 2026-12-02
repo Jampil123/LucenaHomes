@@ -160,9 +160,9 @@ export interface IdFieldsSuggestion {
  * before submitIdentity() is called; this never verifies identity itself.
  */
 export async function extractIdFields(imageBase64: string, mediaType: string) {
-  // A full-resolution camera photo (not a small screenshot) takes Gemini's
-  // vision call noticeably longer than the client's normal 10s default —
-  // give it real room before the request gets aborted client-side.
+  // A full-resolution camera photo (not a small screenshot) can take the AI
+  // vision call (plus the OCR fallback) longer than the client's normal 10s
+  // default — give it real room before the request gets aborted client-side.
   const res = await api.post<{ fields: IdFieldsSuggestion }>(
     '/api/me/identity/extract-fields',
     { image_base64: imageBase64, media_type: mediaType },

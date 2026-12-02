@@ -6,7 +6,7 @@
  *
  * This module only reads text out of an image. It never decides what the
  * text means, never verifies anything, and never writes to the database —
- * same hard rule as integrations/ai/gemini.js: any field this feeds into a
+ * same hard rule as integrations/ai/groq.js: any field this feeds into a
  * form is a draft the member/officer still reviews before submitting, and
  * the normal submit -> confirm flow (a DIFFERENT officer) still applies.
  */

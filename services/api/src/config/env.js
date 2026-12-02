@@ -10,7 +10,7 @@ function clean(name) {
   return v || undefined;
 }
 
-['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'GEMINI_API_KEY', 'GOOGLE_VISION_API_KEY'].forEach(clean);
+['SUPABASE_URL', 'SUPABASE_ANON_KEY', 'SUPABASE_SERVICE_ROLE_KEY', 'GROQ_API_KEY', 'GROQ_VISION_MODEL', 'GOOGLE_VISION_API_KEY'].forEach(clean);
 
 const port = process.env.PORT || 4000;
 let supabaseUrl = process.env.SUPABASE_URL;

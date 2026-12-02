@@ -5,7 +5,7 @@ const requireSystemAdmin = require('../../middleware/requireSystemAdmin');
 const service = require('./identity.service');
 const { extractText } = require('../../integrations/ocr/googleVision');
 const { parseIdFields } = require('../../integrations/ocr/idFieldParser');
-const { structureIdImage } = require('../../integrations/ai/gemini');
+const { structureIdImage } = require('../../integrations/ai/groq');
 const { LOCKABLE_FIELDS } = require('../profileUpdateRequests/profileUpdateRequests.service');
 const { getSetting } = require('../../lib/systemConfig');
 
@@ -41,13 +41,13 @@ const MAX_IMAGE_BASE64_LEN = 8 * 1024 * 1024 * 1.4;
 // AI is tried first (see the route below), OCR is the fallback, so this only
 // 501s if neither key is set at all.
 function requireExtractionConfigured(req, res, next) {
-  if (!process.env.GEMINI_API_KEY && !process.env.GOOGLE_VISION_API_KEY) {
-    return res.status(501).json({ error: 'ID field extraction is not configured yet — set GEMINI_API_KEY and/or GOOGLE_VISION_API_KEY.' });
+  if (!process.env.GROQ_API_KEY && !process.env.GOOGLE_VISION_API_KEY) {
+    return res.status(501).json({ error: 'ID field extraction is not configured yet — set GROQ_API_KEY and/or GOOGLE_VISION_API_KEY.' });
   }
   next();
 }
 
-// Gemini can take 25s+ even on a tiny image; the app gives up at 30s, and
+// Groq usually answers in ~1-3s; the app gives up at 30s, and
 // uploading a full photo over mobile data eats into that. Past this budget
 // the route stops waiting and uses the OCR fallback (~1s) instead.
 const AI_TIMEOUT_MS = 12_000;
@@ -77,7 +77,7 @@ function looksLikeQuotaError(err) {
 // identity. Not scoped to a group — this runs before the member necessarily
 // belongs to any group.
 //
-// AI-first (Gemini's structureIdImage, integrations/ai/gemini.js) since it
+// AI-first (Groq's structureIdImage, integrations/ai/groq.js) since it
 // reads the address well enough to fill street_address, which plain OCR
 // pattern-matching (idFieldParser.js) can never do reliably. If the AI call
 // fails for ANY reason — a exhausted quota/rate limit being the one this is
@@ -99,7 +99,7 @@ router.post('/me/identity/extract-fields', requireAuth, requireExtractionConfigu
       return res.status(400).json({ error: `media_type must be one of: ${ALLOWED_IMAGE_TYPES.join(', ')}` });
     }
 
-    if (process.env.GEMINI_API_KEY) {
+    if (process.env.GROQ_API_KEY) {
       try {
         const fields = await withTimeout(structureIdImage({ imageBase64: image_base64, mediaType: media_type }), AI_TIMEOUT_MS);
         return res.json({ fields });

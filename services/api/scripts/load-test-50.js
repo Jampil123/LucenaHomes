@@ -5,7 +5,7 @@
 // and sign in with grant_type=password. Phone sign-up, signInWithOtp,
 // updateUser({ phone }), /me/phone/sync, remind/nudge and the AI/OCR
 // endpoints are never called, so nothing reaches the iProg send-sms hook
-// or Gemini/Vision.
+// or Groq/Vision.
 //
 // Usage (from services/api, with the API running in another terminal):
 //   node scripts/load-test-50.js all        # setup + run (normal use)

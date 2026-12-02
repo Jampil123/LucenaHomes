@@ -4,8 +4,8 @@
  * Turns the raw text Google Vision reads off a PH government ID into the
  * structured fields the identity wizard's step 3 wants — first/middle/last
  * name, birthday, sex, ID number, and address parts. Used instead of
- * Gemini (integrations/ai/gemini.js's structureIdImage) specifically to
- * avoid the Gemini API's request quota; this only calls Vision's OCR
+ * Groq (integrations/ai/groq.js's structureIdImage) specifically to
+ * avoid the AI provider's request quota; this only calls Vision's OCR
  * (already used elsewhere in the app) and parses the text itself with
  * label-keyword matching and a PSGC lookup for province/city/barangay.
  *
@@ -18,7 +18,7 @@
  * substring. Expect this to work well on clear, well-lit PhilSys/driver's-
  * license shots and to miss fields (returning null, not a guess) on
  * anything it can't confidently match — same "advisory draft, member
- * reviews everything" rule as the Gemini version.
+ * reviews everything" rule as the Groq version.
  */
 const municipalities = require('psgc/dist/data/municipalities.json');
 const barangays = require('psgc/dist/data/barangays.json');
@@ -41,11 +41,12 @@ function findBirthday(text) {
   const monthNameDate = /\b(JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC)[A-Z]*\.?\s+(\d{1,2}),?\s+(\d{4})\b/i;
   const birthLabel = /(DATE OF BIRTH|BIRTHDATE|BIRTH DATE|PETSA NG KAPANGANAKAN|KAPANGANAKAN|\bDOB\b)/i;
 
-  function toMmDdYyyy(m, isMonthName) {
+  // The app's DateField only parses ISO YYYY-MM-DD.
+  function toIso(m, isMonthName) {
     if (isMonthName) {
       const mm = MONTHS[m[1].slice(0, 3).toUpperCase()];
       if (!mm) return null;
-      return `${mm}/${pad2(m[2])}/${m[3]}`;
+      return `${m[3]}-${mm}-${pad2(m[2])}`;
     }
     const a = parseInt(m[1], 10);
     const b = parseInt(m[2], 10);
@@ -53,16 +54,16 @@ function findBirthday(text) {
     // be a month, assume it was written DD/MM/YYYY and swap.
     const [mm, dd] = a > 12 && b <= 12 ? [b, a] : [a, b];
     if (mm < 1 || mm > 12 || dd < 1 || dd > 31) return null;
-    return `${pad2(mm)}/${pad2(dd)}/${m[3]}`;
+    return `${m[3]}-${pad2(mm)}-${pad2(dd)}`;
   }
 
   for (let i = 0; i < lines.length; i++) {
     if (!birthLabel.test(lines[i])) continue;
     const nearby = `${lines[i]} ${lines[i + 1] ?? ''}`;
     const mn = nearby.match(monthNameDate);
-    if (mn) return { value: toMmDdYyyy(mn, true), confidence: 'high' };
+    if (mn) return { value: toIso(mn, true), confidence: 'high' };
     const nd = nearby.match(numericDate);
-    if (nd) return { value: toMmDdYyyy(nd, false), confidence: 'high' };
+    if (nd) return { value: toIso(nd, false), confidence: 'high' };
   }
 
   // Fallback: earliest year among all date-looking tokens in the whole text.
@@ -71,7 +72,7 @@ function findBirthday(text) {
   for (const m of text.matchAll(new RegExp(numericDate, 'g'))) all.push({ m, isMonthName: false });
   if (!all.length) return { value: null, confidence: 'low' };
   all.sort((x, y) => parseInt(x.m[3], 10) - parseInt(y.m[3], 10));
-  const value = toMmDdYyyy(all[0].m, all[0].isMonthName);
+  const value = toIso(all[0].m, all[0].isMonthName);
   return { value, confidence: value ? 'low' : 'low' };
 }
 
@@ -99,9 +100,12 @@ function findIdNumber(text, birthday) {
     const m = line.match(tokenPattern);
     if (m) return { value: m[0], confidence: 'high' };
   }
+  // The birthday is ISO, but the ID may print it as MMDDYYYY or DDMMYYYY.
+  const [by, bm, bd] = (birthday ?? '').split('-');
+  const birthdayDigits = birthday ? [`${by}${bm}${bd}`, `${bm}${bd}${by}`, `${bd}${bm}${by}`] : [];
   const candidates = [...text.matchAll(new RegExp(tokenPattern, 'g'))]
     .map((m) => m[0])
-    .filter((t) => t.replace(/-/g, '') !== (birthday ?? '').replace(/\D/g, ''));
+    .filter((t) => !birthdayDigits.includes(t.replace(/-/g, '')));
   if (candidates.length) return { value: candidates.sort((a, b) => b.length - a.length)[0], confidence: 'low' };
   return { value: null, confidence: 'low' };
 }
@@ -188,8 +192,11 @@ function findCity(text, excludeName) {
     const nameUpper = m.name.toUpperCase();
     if (exclude && nameUpper === exclude) continue;
     if (!upper.includes(nameUpper)) continue;
-    const followedByCity = new RegExp(`${nameUpper}\\s+CITY\\b`).test(upper);
-    const score = (followedByCity ? 1000 : 0) + (m.city ? 100 : 0) + nameUpper.length;
+    const namedAsCity = new RegExp(`${nameUpper}\\s+CITY\\b|\\bCITY\\s+OF\\s+${nameUpper}\\b`).test(upper);
+    // Breaks same-name ties, e.g. "CITY OF LUCENA, QUEZON" must not become Quezon City.
+    const provinceUpper = m.province.toUpperCase();
+    const provinceInText = provinceUpper !== nameUpper && upper.includes(provinceUpper);
+    const score = (namedAsCity ? 1000 : 0) + (m.city ? 100 : 0) + (provinceInText ? 50 : 0) + nameUpper.length;
     if (!best || score > best.score) best = { ...m, score };
   }
   return best;

@@ -33,8 +33,6 @@
     "react-native-worklets": "0.10.1"
   },
   "allowScripts": {
-    "unrs-resolver@1.12.2": true,
-    "protobufjs@7.6.6": true,
-    "@google/genai@2.21.0": true
+    "unrs-resolver@1.12.2": true
   }
 }
