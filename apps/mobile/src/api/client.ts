@@ -3,7 +3,7 @@
  * ----------------------------------------------------------------------------
  * The single HTTP layer for the app. Every api/*.ts module calls apiFetch.
  * Responsibilities:
- *   - resolve the API base URL (LAN IP in dev, EXPO_PUBLIC_API_URL in prod)
+ *   - resolve the API base URL (EXPO_PUBLIC_API_URL when set; otherwise the LAN IP in dev)
  *   - attach the current Supabase access token as a Bearer header
  *   - parse JSON and throw a typed ApiError on non-2xx responses
  *
@@ -16,6 +16,12 @@ import { supabase } from '../lib/supabase';
 
 /** Resolve where the API lives. */
 function resolveBaseUrl(): string {
+  // An explicit URL wins, in development too (e.g. the Supabase Edge Function:
+  // https://<project-ref>.supabase.co/functions/v1 — paths already start with /api).
+  // Leave it empty in development to use the Express API running on this PC.
+  const explicit = (process.env.EXPO_PUBLIC_API_URL ?? '').trim().replace(/\/+$/, '');
+  if (explicit) return explicit;
+
   if (__DEV__) {
     // A phone/emulator can't reach the dev machine's "localhost", so derive
     // the machine's LAN IP from Expo's host (e.g. "192.168.1.10:8081").
@@ -32,9 +38,7 @@ function resolveBaseUrl(): string {
     return host ? `http://${host}:${port}` : `http://localhost:${port}`;
   }
 
-  // Production: explicit env var wins.
-  const explicit = process.env.EXPO_PUBLIC_API_URL;
-  return (explicit ?? '').replace(/\/+$/, '');
+  return '';
 }
 
 export const API_BASE_URL = resolveBaseUrl();

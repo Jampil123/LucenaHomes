@@ -5,9 +5,10 @@
  * inbox. On a correct answer pair, sets the new password directly through
  * the service-role client; no token/email round-trip needed.
  *
- * In-memory attempt limiter: fine for this single-instance deployment, but
- * would need a shared store (Redis, DB) behind multiple server instances.
+ * Failed attempts are counted in the admin_recovery_attempts table (0080), shared
+ * by every server instance.
  */
+const crypto = require('crypto');
 const express = require('express');
 const router = express.Router();
 const supabaseAdmin = require('../../config/supabase');
@@ -15,25 +16,32 @@ const { verifyAnswer } = require('../../lib/passwordHash');
 
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 5;
-const attempts = new Map();
 
-function isLocked(key) {
-  const rec = attempts.get(key);
-  if (!rec) return false;
-  if (Date.now() - rec.firstAttempt > WINDOW_MS) {
-    attempts.delete(key);
-    return false;
-  }
-  return rec.count >= MAX_ATTEMPTS;
+// Attempts live in admin_recovery_attempts (0080), not in memory: the Edge Function runs as many short-lived
+// workers, so an in-memory counter would reset on every request.
+const keyFor = (email) => crypto.createHash('sha256').update(email).digest('hex');
+
+async function isLocked(email) {
+  const { data, error } = await supabaseAdmin
+    .from('admin_recovery_attempts')
+    .select('count, first_attempt')
+    .eq('key', keyFor(email))
+    .maybeSingle();
+  if (error) throw error;
+  if (!data || Date.now() - Date.parse(data.first_attempt) > WINDOW_MS) return false;
+  return data.count >= MAX_ATTEMPTS;
 }
 
-function recordFailure(key) {
-  const rec = attempts.get(key);
-  if (!rec || Date.now() - rec.firstAttempt > WINDOW_MS) {
-    attempts.set(key, { count: 1, firstAttempt: Date.now() });
-  } else {
-    rec.count += 1;
-  }
+async function recordFailure(email) {
+  const { error } = await supabaseAdmin.rpc('record_admin_recovery_failure', {
+    p_key: keyFor(email), p_window: `${WINDOW_MS / 1000} seconds`,
+  });
+  if (error) throw error;
+}
+
+async function clearAttempts(email) {
+  const { error } = await supabaseAdmin.from('admin_recovery_attempts').delete().eq('key', keyFor(email));
+  if (error) throw error;
 }
 
 // The member row for an active platform admin with this email, or null.
@@ -59,7 +67,7 @@ router.get('/admin/recover/questions', async (req, res, next) => {
   try {
     const email = String(req.query.email || '').trim().toLowerCase();
     if (!email) return res.status(400).json({ error: 'Email is required.' });
-    if (isLocked(email)) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
+    if (await isLocked(email)) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
 
     const member = await findAdminMember(email);
     const qs = member
@@ -73,7 +81,7 @@ router.get('/admin/recover/questions', async (req, res, next) => {
       : null;
 
     if (!qs) {
-      recordFailure(email);
+      await recordFailure(email);
       return res.status(404).json({ error: 'No recovery questions are set up for this account.' });
     }
     res.json({ question_1: qs.question_1, question_2: qs.question_2 });
@@ -90,7 +98,7 @@ router.post('/admin/recover/reset', async (req, res, next) => {
     if (new_password.length < 8) {
       return res.status(400).json({ error: 'Password must be at least 8 characters.' });
     }
-    if (isLocked(email)) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
+    if (await isLocked(email)) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
 
     const member = await findAdminMember(email);
     const qs = member
@@ -105,14 +113,14 @@ router.post('/admin/recover/reset', async (req, res, next) => {
 
     const ok = !!qs && verifyAnswer(answer_1, qs.answer_1_hash) && verifyAnswer(answer_2, qs.answer_2_hash);
     if (!ok) {
-      recordFailure(email);
+      await recordFailure(email);
       return res.status(401).json({ error: 'One or more answers are incorrect.' });
     }
 
     const { error } = await supabaseAdmin.auth.admin.updateUserById(member.auth_id, { password: new_password });
     if (error) throw error;
 
-    attempts.delete(email);
+    await clearAttempts(email);
     res.json({ ok: true });
   } catch (err) { next(err); }
 });

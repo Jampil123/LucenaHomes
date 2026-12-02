@@ -6,18 +6,17 @@
 | Step | Status |
 |---|---|
 | 0. Polling audit | ✅ Done — 3 fixes approved and applied |
-| 1. Port the API into the `api` function | 🟡 In progress — **contributions module done and tested**; other modules next |
-| 2. Skip routes marked D | 🟡 Mechanism in place (`SKIP` list in `index.ts`); filled in as each module is mounted |
-| 3. Mount findings / flags / loan-audits (currently 404) | ⬜ With their modules |
-| 4. `admin_recovery_attempts` table | ⬜ |
-| 5. Background proof reading with `EdgeRuntime.waitUntil` | ✅ Done (build patch) |
-| 6. Restrict "members: update own" policy | ⬜ SQL will be shown before applying |
-| 7. Keep Groq vision AI as-is | ✅ No change made |
-| 8. No pg_cron / webhooks / push function | ✅ Notifications run inside `api` like today |
-| 9. Point the apps at the function | ⬜ After all modules pass |
+| 1. Port the API into the `api` function | ✅ All 31 routers mounted, deployed; GET sweep identical to Express (292/312 calls, the 20 differences are the fixed 404s); write flows pass |
+| 2. Skip routes marked D | ✅ `SKIP` list in `index.ts` (startup fails if an entry doesn't match a route); unused routers not imported |
+| 3. Mount findings / flags / loan-audits (were 404) | ✅ Working, Auditor/Organizer only |
+| 4. `admin_recovery_attempts` table | ✅ Migration 0080; tested live (5 wrong → 401, 6th → 429, success clears the counter) |
+| 5. Background proof reading with `EdgeRuntime.waitUntil` | ✅ Build patch |
+| 6. Restrict "members: update own" policy | ✅ Migration 0081, approved and applied; tested live |
+| 7. Keep Groq vision AI as-is | ✅ No change |
+| 8. No pg_cron / webhooks / push function | ✅ Notifications run inside `api` like before |
+| 9. Point the apps at the function | ✅ `.env` files switched; mobile honours `EXPO_PUBLIC_API_URL` in dev; smoke-tested against the deployed function. Production build settings (Vercel / APK build) still to update |
 | 10. Leave `send-sms-iprog` and the Express folder alone | ✅ |
-| 11. `phase2-setup.md`, `phase2-test-checklist.md` | ⬜ At the end |
-
+| 11. `phase2-setup.md`, `phase2-test-checklist.md` | ✅ Written; 124 of 203 checklist routes already covered by automated runs |
 ---
 
 ## 1. Polling audit (step 0)
