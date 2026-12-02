@@ -10,7 +10,16 @@ case "$url" in
   SUPABASE_DB_URL=*) fail "The secret starts with 'SUPABASE_DB_URL='. Paste only the postgresql://… part." ;;
   \"*|\'*) fail "The secret is wrapped in quotes. Remove them." ;;
   postgresql://*|postgres://*) ;;
-  *) fail "The secret does not start with postgresql://" ;;
+  *)
+    case "$url" in
+      jdbc:*) hint="It is the JDBC string; use the URI one (starts with postgresql://)." ;;
+      psql*) hint="It starts with the psql command; paste only the postgresql://… part." ;;
+      *host=*|*Host=*) hint="It is in key=value format; use the URI format (postgresql://…)." ;;
+      *://*) hint="It starts with '${url%%://*}://' instead of postgresql://." ;;
+      *@*pooler.supabase.com*) hint="The postgresql:// at the start is missing." ;;
+      *) hint="It has no :// at all — it may be only the password or only the host. Paste the whole connection string." ;;
+    esac
+    fail "The secret does not start with postgresql:// (it is ${#url} characters long). $hint" ;;
 esac
 
 rest="${url#*://}"
