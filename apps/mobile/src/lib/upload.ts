@@ -17,7 +17,27 @@
 import { Platform } from 'react-native';
 import * as FileSystem from 'expo-file-system/legacy';
 import { decode, encode } from 'base64-arraybuffer';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { supabase } from './supabase';
+
+const MAX_LONG_SIDE = 1280;
+const JPEG_QUALITY = 0.7;
+
+async function compressImage(localUri: string): Promise<string> {
+  try {
+    const context = ImageManipulator.manipulate(localUri);
+    let image = await context.renderAsync();
+    if (Math.max(image.width, image.height) > MAX_LONG_SIDE) {
+      context.resize(image.width >= image.height ? { width: MAX_LONG_SIDE } : { height: MAX_LONG_SIDE });
+      image = await context.renderAsync();
+    }
+    const result = await image.saveAsync({ compress: JPEG_QUALITY, format: SaveFormat.JPEG });
+    return result.uri;
+  } catch {
+    // An image the manipulator can't decode still uploads as-is rather than blocking the submit.
+    return localUri;
+  }
+}
 
 const EXT_BY_TYPE: Record<string, string> = { 'image/png': 'png', 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/jpg': 'jpg' };
 const TYPE_BY_EXT: Record<string, string> = { png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
@@ -27,7 +47,8 @@ const TYPE_BY_EXT: Record<string, string> = { png: 'image/png', webp: 'image/web
  * file, on the web from the blob:/data: URL the picker hands back (expo-file-system
  * has no web implementation, and those URLs carry no file extension).
  */
-async function readLocalImage(localUri: string): Promise<{ bytes: ArrayBuffer; base64: string; mediaType: string; ext: string }> {
+async function readLocalImage(originalUri: string): Promise<{ bytes: ArrayBuffer; base64: string; mediaType: string; ext: string }> {
+  const localUri = await compressImage(originalUri);
   if (Platform.OS === 'web') {
     const blob = await (await fetch(localUri)).blob();
     const bytes = await blob.arrayBuffer();

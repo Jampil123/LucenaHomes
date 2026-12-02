@@ -23,10 +23,16 @@ function findAmount(text) {
   return all.length ? Math.max(...all) : null;
 }
 
+// PH mobile numbers (09XXXXXXXXX / 639XXXXXXXXX) sit on most receipts and must not pass for a reference.
+const isMobileNumber = (digits) => /^(?:63|0)9\d{9}$/.test(digits);
+
 function findReference(text) {
-  const labeled = text.match(/ref(?:erence)?\.?\s*(?:no\.?|number|#)?\s*[:\-]?\s*([0-9][0-9 \-]{4,20}[0-9])/i);
-  if (labeled) return labeled[1].replace(/[\s-]/g, '');
-  const runs = [...text.matchAll(/\d[\d \-]{9,20}\d/g)].map((m) => m[0].replace(/[\s-]/g, ''));
+  // Every chunk must contain a digit, so a date or word on the same line isn't swallowed into the reference.
+  const labeled = text.match(/\bref(?:erence)?\b\.?[ \t]*(?:no\.?|number|id|#)?[ \t]*[:\-]?\s*([0-9A-Z]*\d[0-9A-Z]*(?:[ \-][0-9A-Z]*\d[0-9A-Z]*)*)/i);
+  if (labeled && labeled[1].replace(/[\s-]/g, '').length >= 6) return labeled[1].replace(/[\s-]/g, '').toUpperCase();
+  const runs = [...text.matchAll(/\d[\d \-]{9,20}\d/g)]
+    .map((m) => m[0].replace(/[\s-]/g, ''))
+    .filter((d) => !isMobileNumber(d));
   return runs.length ? runs.reduce((a, b) => (b.length > a.length ? b : a)) : null;
 }
 
