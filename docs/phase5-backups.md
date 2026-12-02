@@ -67,12 +67,14 @@ Treat the decrypted files like the live database: they contain members' personal
 1. Create a new project (Postgres 17) and copy its Session pooler connection string.
 2. Decrypt the backup (above), then in Git Bash, with `psql` installed:
    ```bash
+   psql --file roles.sql --dbname "<NEW_PROJECT_SESSION_POOLER_URL>"
    psql --single-transaction --variable ON_ERROR_STOP=1 \
-     --file roles.sql --file schema.sql \
+     --file schema.sql \
      --command 'SET session_replication_role = replica' \
      --file data.sql \
      --dbname "<NEW_PROJECT_SESSION_POOLER_URL>"
    ```
+   `roles.sql` may print "permission denied" for Supabase's own roles (e.g. `authenticator`, `supabase_realtime_admin`) — the new project already has them, so those errors are harmless. The second command must finish with no errors.
 3. Deploy the `api` function and secrets to the new project ([phase2-setup.md](phase2-setup.md)), copy the Storage files, and point the apps at the new project URL and publishable key.
 
 ## 4. Keep-alive
