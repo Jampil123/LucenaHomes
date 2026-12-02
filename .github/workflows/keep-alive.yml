@@ -1,0 +1,31 @@
+# Free Supabase projects pause after about a week without activity. This sends one small
+# request every 3 days that reaches the database, so the project stays awake.
+name: Supabase keep-alive
+
+on:
+  schedule:
+    - cron: '0 1 */3 * *' # 01:00 UTC (09:00 PH) on days 1, 4, 7, … of each month
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      # Public route of the `api` function; it reads system_policies from the database.
+      PING_URL: https://yenwoppfnkgjorjemzyy.supabase.co/functions/v1/api/system/policies/privacy
+    steps:
+      - name: Ping the database through the API
+        run: |
+          for attempt in 1 2 3; do
+            status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$PING_URL" || true)
+            echo "Attempt $attempt: HTTP $status"
+            # 200 = a policy is published, 404 = none published yet. Both mean the database answered.
+            if [ "$status" = "200" ] || [ "$status" = "404" ]; then exit 0; fi
+            sleep 20
+          done
+          echo "::error::Supabase did not answer. If the project is paused, restore it from the Supabase dashboard."
+          exit 1

@@ -64,6 +64,7 @@ npx supabase functions deploy api --project-ref <PROJECT_REF> --no-verify-jwt
 - `build:edge` regenerates `supabase/functions/api/app/` from `services/api/src`. **Run it after every change to the API code**, then deploy again.
 - `--no-verify-jwt` is required: some routes are used before signing in (privacy policy, admin password recovery). Every protected route checks the login token itself, exactly as the Express API did.
 - `send-sms-iprog` is deployed separately and is not touched by this.
+- After the GitHub secrets are set, pushes to `master` do steps 3 and 4 automatically — see [phase5-backups.md](phase5-backups.md#5-automatic-deploys).
 
 ## 5. Point the apps at the function
 
