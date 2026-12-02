@@ -31,6 +31,32 @@ grep 'ERROR:' roles-errors.txt | while IFS= read -r line; do
   echo "::warning title=roles.sql (Supabase-managed role, skipped)::$line"
 done
 
+# Supabase-managed schemas (auth, storage, …) are not in schema.sql: they come from the local image, which can be
+# older than the hosted project. Add any table or column the backup's data has but the local image lacks (as text,
+# test restore only), so the data — and the row-count check — can still load. Only names are reported.
+perl -ne '
+  next unless /^COPY\s+(\S+)\s+\((.*)\)\s+FROM\s+stdin;/;
+  my ($t, $cols) = ($1, $2);
+  my ($s, $n) = map { my $x = $_; $x =~ s/^"|"$//g; $x } split /\./, $t, 2;
+  next if $s eq "public";
+  print qq{CREATE SCHEMA IF NOT EXISTS "$s";
+};
+  print qq{DO \$\$BEGIN IF to_regclass(\x27"$s"."$n"\x27) IS NULL THEN CREATE TABLE "$s"."$n" (); RAISE WARNING \x27added table $s.$n\x27; END IF; END\$\$;\n};
+  for my $c (split /\s*,\s*/, $cols) {
+    $c =~ s/^"|"$//g;
+    print qq{DO \$\$BEGIN IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=\x27$s\x27 AND table_name=\x27$n\x27 AND column_name=\x27$c\x27) THEN ALTER TABLE "$s"."$n" ADD COLUMN "$c" text; RAISE WARNING \x27added column $s.$n.$c\x27; END IF; END\$\$;\n};
+  }
+' restore/data.sql > managed-fixups.sql
+docker cp managed-fixups.sql "$DB":/tmp/managed-fixups.sql
+# supabase_admin is the local superuser (password "postgres" in the CLI's local stack); postgres may not alter auth.* tables.
+if ! docker exec -e PGPASSWORD=postgres "$DB" psql -h localhost -U supabase_admin -d postgres -q -v ON_ERROR_STOP=1 \
+       -f /tmp/managed-fixups.sql > /dev/null 2> fixups.txt; then
+  echo "::error title=Restore failed::Could not adapt Supabase-managed tables: $(grep -m1 'ERROR:' fixups.txt)"
+  exit 1
+fi
+added=$(grep -oE 'added (table|column) [^ ]+' fixups.txt | sed 's/^added //' | paste -sd, - | cut -c1-500)
+[ -n "$added" ] && echo "::warning title=Supabase-managed tables (local image is older)::Added for the test restore: $added"
+
 if psql_local --single-transaction -v ON_ERROR_STOP=1 \
      -f /tmp/restore/schema.sql \
      -c 'SET session_replication_role = replica' -f /tmp/restore/data.sql \
