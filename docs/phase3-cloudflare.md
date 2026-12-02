@@ -78,3 +78,25 @@ Both apps are single-page apps (the mobile web export uses `web.output: "single"
 2. **API calls:** the browser's Network tab shows requests to `yenwoppfnkgjorjemzyy.supabase.co/functions/v1/api/...` returning 200. The `api` function allows any origin (CORS), so the new `*.pages.dev` addresses need no API change.
 3. **Supabase Auth URLs:** add the new site addresses (`https://kapitpondo-admin.pages.dev`, `https://kapitpondo-app.pages.dev`, and any custom domains) under **Supabase → Authentication → URL Configuration** (Site URL / Redirect URLs), so sign-in and password-reset links point to Cloudflare instead of Vercel.
 4. Only after both sites work: remove the Vercel projects and the `vercel.json` files.
+
+## Installable app (PWA) — mobile web
+
+The mobile web build is a Progressive Web App: iPhone (and Android) users can add it to the Home Screen and it opens full-screen with the KapitPondo icon, like an installed app. Files, all in `apps/mobile/public/` and copied into `dist/` by `export:web`:
+
+| File | Purpose |
+|---|---|
+| `manifest.webmanifest` | Name, icons (192 px, 512 px, 512 px maskable), colors, full-screen (`standalone`) |
+| `sw.js` | Service worker: caches this site's own files so the app opens fast and its screens load offline. Requests to the API / Supabase are never cached |
+| `index.html` | Links the manifest, iPhone Home Screen tags, registers `sw.js` (only on `https`, so `expo start` is unaffected) |
+| `_headers` | Cloudflare: `sw.js` and the manifest are never cached by the browser, so updates are picked up |
+| `icon-512.png` | Copy of `assets/images/KP-Logo-icon.png` |
+
+**Install:**
+- **iPhone (Safari):** open the site → Share → **Add to Home Screen**. (iOS has no install pop-up; it must be Safari.)
+- **Android (Chrome):** menu → **Install app** / **Add to Home screen**, or the install banner.
+
+**Check after deploying:** Chrome desktop → DevTools → **Application** → *Manifest* shows no errors and *Service workers* shows `sw.js` activated. Turn on *Offline* and reload: the app still opens (data screens show their usual "network" error).
+
+**Updates:** every deploy is picked up on the next app launch — pages are fetched from the network first, and the build files have new names each build. If a change ever needs to clear all cached files, rename `CACHE` in `sw.js` (e.g. `kapitpondo-v2`).
+
+**Not included yet:** push notifications for the web/iPhone version. The phone app uses Expo push, which doesn't work in a browser; web push needs VAPID keys, a subscription table and sending from the server.
