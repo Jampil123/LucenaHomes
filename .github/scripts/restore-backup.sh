@@ -6,6 +6,20 @@
 set -u
 DB=$(docker ps --filter 'name=supabase_db_' --format '{{.Names}}' | head -1)
 [ -n "$DB" ] || { echo "::error title=Restore failed::Local database container not found"; exit 1; }
+
+# The hosted database is a newer Supabase Postgres build than the local test image and adds a table storage
+# parameter (pg_attver) the local image doesn't know. Strip it for this test restore only; a restore into a new
+# hosted project keeps it. The schema lines involved are shown (schema.sql holds no member data).
+if grep -q 'pg_attver' restore/schema.sql; then
+  echo "::warning title=schema.sql::Removed the hosted-only table parameter pg_attver from $(grep -c 'pg_attver' restore/schema.sql) line(s) for the test restore. First one: $(grep -m1 'pg_attver' restore/schema.sql | cut -c1-200)"
+  perl -0pi -e '
+    s/,\s*"?pg_attver"?\s*=\s*(?:\x27[^\x27]*\x27|[^,)\s]+)//g;   # one of several options
+    s/"?pg_attver"?\s*=\s*(?:\x27[^\x27]*\x27|[^,)\s]+)\s*,\s*//g; # first of several options
+    s/"?pg_attver"?\s*=\s*(?:\x27[^\x27]*\x27|[^,)\s]+)//g;       # the only option
+    s/\s+WITH\s*\(\s*\)//g;                                           # CREATE TABLE … ) WITH ()
+    s/^ALTER TABLE[^;]*\sSET\s*\(\s*\);\n//mg;                        # ALTER TABLE … SET ()
+  ' restore/schema.sql
+fi
 docker cp restore/. "$DB":/tmp/restore/
 
 psql_local() { docker exec -e PGPASSWORD=postgres "$DB" psql -h localhost -U postgres -d postgres -q "$@"; }
