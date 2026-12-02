@@ -34,7 +34,7 @@ jobs:
 
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 2.108.0 # pinned: v3 renamed --db-url; upgrade deliberately
 
       - name: Dump roles, schema and data
         env:
@@ -87,7 +87,7 @@ jobs:
 
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 2.108.0 # pinned: v3 renamed --db-url; upgrade deliberately
 
       - name: Start an empty local Supabase database (Postgres 17, same as production)
         run: |
