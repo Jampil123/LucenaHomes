@@ -93,8 +93,6 @@ erDiagram
     LEDGER_ENTRIES ||--o{ LEDGER_REVERSAL_REQUESTS : "entry_id"
 
     GROUPS |o--o{ AUDIT_LOG : "group_id"
-    GROUPS ||--o{ AUDIT_FINDINGS : "group_id"
-    GROUPS ||--o{ AUDIT_FLAGS : "group_id"
 
     GROUPS ||--o{ MESSAGES : "group_id"
     GROUPS ||--o{ ANNOUNCEMENTS : "group_id"
@@ -621,50 +619,8 @@ erDiagram
         timestamptz created_at
     }
 
-    AUDIT_FLAGS {
-        uuid id PK
-        uuid group_id FK "on delete cascade"
-        integer seq "UK per group_id"
-        uuid raised_by FK "members.id (Auditor)"
-        text entity_type
-        uuid entity_id "polymorphic, no FK"
-        text reason
-        text note
-        text status "open | resolved | dismissed"
-        text resolution_note
-        uuid resolved_by FK "members.id, <> raised_by"
-        timestamptz resolved_at
-        timestamptz created_at
-        timestamptz updated_at
-    }
-
-    AUDIT_FINDINGS {
-        uuid id PK
-        uuid group_id FK "on delete cascade"
-        integer seq "UK per group_id"
-        uuid raised_by FK "members.id"
-        text title
-        text details
-        text recommendation
-        text severity "low | medium | high"
-        text entity_type
-        uuid entity_id "polymorphic, no FK"
-        uuid_array flag_ids "uuid[] of audit_flags.id, no FK"
-        text status "open | resolved | dismissed"
-        text resolution_note
-        uuid resolved_by FK "members.id, <> raised_by"
-        timestamptz resolved_at
-        timestamptz created_at
-        timestamptz updated_at
-    }
-
     GROUPS |o--o{ AUDIT_LOG : "group_id"
     MEMBERS |o--o{ AUDIT_LOG : "actor_id"
-    GROUPS ||--o{ AUDIT_FLAGS : "group_id"
-    MEMBERS ||--o{ AUDIT_FLAGS : "raised_by / resolved_by"
-    GROUPS ||--o{ AUDIT_FINDINGS : "group_id"
-    MEMBERS ||--o{ AUDIT_FINDINGS : "raised_by / resolved_by"
-    AUDIT_FINDINGS }o..o{ AUDIT_FLAGS : "flag_ids (array)"
 ```
 
 ### 3.7 Communication
@@ -744,7 +700,7 @@ erDiagram
 |---|---|---|
 | `member_verification_status` | `unverified`, `pending`, `verified`, `resubmission_required` (UI: Requires Re-submission), `rejected` (final) | `members.verification_status` |
 | `group_status` | `active`, `archived` | `groups.status` |
-| `membership_role` | `owner` (UI: Organizer), `treasurer`, `auditor`, `member` | `memberships.role` |
+| `membership_role` | `owner` (UI: Organizer), `treasurer`, `member` | `memberships.role` |
 | `membership_status` | `pending`, `active`, `suspended`, `exited`, `rejected` | `memberships.status` |
 | `cycle_status` | `draft`, `active`, `closed` | `cycles.status` |
 | `account_type` | `savings`, `share_capital` | `accounts.account_type` |
@@ -763,7 +719,6 @@ erDiagram
 
 \* `expense` is kept only because reporting still sums it; nothing posts it any more (the expense feature was removed).
 
-**Text columns with CHECK-constrained values** (not enums): `groups.treasurer_gcash_status`, `feedback.category`, `profile_update_requests.field / reason / status`, `audit_findings.severity / status`, `audit_flags.status`. `cycles.penalty_type` (`fixed` | `percent`) and `cycles.frequency` are free text by convention only.
 
 ---
 
@@ -819,8 +774,6 @@ Every foreign key in the schema. **Card.** = cardinality from parent to child. *
 | distribution_allocations | membership_id | memberships.id | 1 : N | cascade |
 | distribution_allocations | ledger_entry_id | ledger_entries.id | 0..1 : 0..1 | — |
 | audit_log | group_id | groups.id | 0..1 : N | — |
-| audit_findings | group_id | groups.id | 1 : N | cascade |
-| audit_flags | group_id | groups.id | 1 : N | cascade |
 | messages | group_id | groups.id | 1 : N | cascade |
 | direct_messages | group_id | groups.id | 1 : N | cascade |
 | announcements | group_id | groups.id | 1 : N | cascade |
@@ -842,8 +795,6 @@ Every foreign key in the schema. **Card.** = cardinality from parent to child. *
 | loan_payments | `recorded_by`, `confirmed_by`, `approved_by` |
 | distributions | `declared_by`, `verified_by`, `finalized_by` |
 | audit_log | `actor_id` |
-| audit_findings | `raised_by` (**not null**), `resolved_by` |
-| audit_flags | `raised_by` (**not null**), `resolved_by` |
 | messages | `sender_id` (**not null**) |
 | direct_messages | `sender_id`, `recipient_id` (both **not null**) |
 | announcements | `sender_id` (**not null**) |
@@ -858,9 +809,6 @@ These columns point at other rows but are **not** enforced by a foreign key.
 |---|---|---|
 | `ledger_entries.source_type` + `source_id` | The claim row that produced the entry (`contributions`, `loans`, `loan_payments`, `distribution_allocations`, `penalties`) | Reverse direction of the claim's `ledger_entry_id`. |
 | `audit_log.entity_type` + `entity_id` | Any group-level entity | Before/after snapshots in `before_data` / `after_data`. |
-| `audit_flags.entity_type` + `entity_id` | The flagged record (contribution, loan, ledger entry, …) | Indexed on `entity_id`. |
-| `audit_findings.entity_type` + `entity_id` | Optional subject of the finding | |
-| `audit_findings.flag_ids` | `audit_flags.id[]` | Flags rolled up into a finding. |
 | `system_audit_log.target_type` + `target_id` | Usually the affected auth user | |
 | `profile_update_requests.reviewed_by` | `auth.users.id` of the sysadmin | Deliberately not `members.id` — sysadmins are identified by auth id. |
 | `messages.sender_name`, `direct_messages.sender_name`, `announcements.sender_name/sender_role` | Snapshot of `members.full_name` / role | Denormalized so realtime payloads render without a join; history is not rewritten on rename. |
@@ -880,7 +828,7 @@ These columns point at other rows but are **not** enforced by a foreign key.
 | One open loan per head | partial unique `loans_one_open_per_head ON loans(membership_id, head_no) WHERE status IN ('pending','approved','active')` |
 | One late contribution row per period | partial unique `uq_contributions_late_period ON contributions(membership_id, cycle_id, due_date) WHERE status='late'` |
 | One penalty per contribution | partial unique `uq_penalties_contribution ON penalties(contribution_id) WHERE contribution_id IS NOT NULL` |
-| Human-readable per-group numbers | `UNIQUE (group_id, entry_no)` on ledger_entries, `(group_id, loan_no)` on loans, `(group_id, seq)` on audit_findings and audit_flags |
+| Human-readable per-group numbers | `UNIQUE (group_id, entry_no)` on ledger_entries, `(group_id, loan_no)` on loans |
 | Group join code | `groups.fund_code UNIQUE` |
 | Push token | `push_tokens.token UNIQUE` |
 
@@ -890,8 +838,6 @@ These columns point at other rows but are **not** enforced by a foreign key.
 |---|---|
 | `contrib_segregation` | `approved_by <> recorded_by` unless `is_walk_in` |
 | `loanpay_segregation` | `approved_by <> recorded_by` |
-| `audit_findings_not_self_resolved` | `resolved_by <> raised_by` |
-| `audit_flags_not_self_resolved` | `resolved_by <> raised_by` |
 | `dm_not_self` | `sender_id <> recipient_id` |
 
 The fuller two-step rules (confirm → verify, who may do each step for each role, officer-loan review) live in the security-definer functions in `0011_fn_contributions.sql` and `0012_fn_lending.sql`, not in table constraints.
@@ -932,8 +878,6 @@ Besides primary keys and the unique constraints above:
 | penalties | `(group_id)`, `(membership_id)`, `(paid_with_contribution_id)` |
 | ledger_reversal_requests | `(group_id)`, `(entry_id)` |
 | audit_log | `(group_id)`, `(group_id, created_at desc)`, `(group_id, entity_type, created_at desc)` |
-| audit_findings | `(group_id, status, created_at desc)` |
-| audit_flags | `(group_id, status, created_at desc)`, `(entity_id)` |
 | notifications | `(member_id)` |
 | push_tokens | `(member_id)` |
 | system_audit_log | `(created_at desc)` |
@@ -976,8 +920,6 @@ Besides primary keys and the unique constraints above:
 | 21 | distributions | Payouts | `id` | Dividend declarations: draft → preview → verify → finalize | `0006_distributions` |
 | 22 | distribution_allocations | Payouts | `id` | Per-member share of a distribution | `0006_distributions` |
 | 23 | audit_log | Oversight | `id` | Group-level activity trail with before/after snapshots | `0007_oversight` |
-| 24 | audit_flags | Oversight | `id` | Auditor flags on specific records (numbered per group) | `0007_oversight` |
-| 25 | audit_findings | Oversight | `id` | Formal audit findings with severity and recommendation | `0007_oversight` |
 | 26 | notifications | Communication | `id` | In-app notifications (realtime + push) | `0008_communication` |
 | 27 | messages | Communication | `id` | Group chat (officers / general channels) | `0008_communication` |
 | 28 | direct_messages | Communication | `id` | 1-to-1 chat within a group | `0008_communication` |

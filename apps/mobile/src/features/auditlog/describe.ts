@@ -1,13 +1,15 @@
 /**
  * features/auditlog/describe.ts
  * ----------------------------------------------------------------------------
- * Turns a raw audit_log row into readable copy — shared by the Auditor's log
+ * Turns a raw audit_log row into readable copy — shared by the audit trail
  * and the Owner dashboard's Activity card.
  */
 import { formatPeso } from '../../lib/money';
 import type { AuditLogEntry } from '../../api/auditLog';
 
-export const ROLE_LABEL: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', auditor: 'Auditor', member: 'Member' };
+export const ROLE_LABEL: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', member: 'Member' };
+/** Any stored role, including ones that no longer exist (shown as "Officer"). */
+export const roleLabel = (role: string | null | undefined) => (role ? ROLE_LABEL[role] ?? 'Officer' : '');
 function fmtValue(v: unknown): string {
   if (v == null) return '—';
   if (typeof v === 'number') return String(v);
@@ -30,13 +32,18 @@ export function describe(e: AuditLogEntry): { title: string; from?: string; to?:
   const name = s?.name ?? null;
   const entry = s?.entry_ref ?? null;
 
-  // Recording a contribution/repayment — the first step, before anyone verifies it.
+  // Recording a contribution/repayment. Since migration 0082 it posts right away;
+  // older rows waited for verification.
   if (e.action === 'recorded') {
     const what = e.entity_type === 'loan_payment' ? `a loan repayment${name ? ` from ${name}` : ''}` : `a contribution${name ? ` for ${name}` : ''}`;
-    return { title: `Recorded ${what}`, from: '—', to: 'Pending verification' };
+    const posted = a.status === 'approved' || a.status === 'paid';
+    return { title: `Recorded ${what}`, from: '—', to: posted ? `Posted${a.amount ? ` · ${fmtValue(a.amount)}` : ''}` : 'Pending verification', toGood: posted };
   }
 
-  // The Auditor's own actions apply to any entity type, so they're checked before the per-type wording.
+  // A member says a payment recorded for them isn't right.
+  if (e.action === 'disputed') return { title: `Disputed ${e.entity_type === 'loan_payment' ? 'a repayment' : 'a contribution'} recorded for them`, toBad: true, reason: a.note };
+
+  // Older rows from the retired flag/proof-request tools.
   if (e.action === 'flagged') return { title: a.flag ? `Raised flag ${a.flag}${entry ? ` on ${entry}` : name ? ` on ${name}'s record` : ''}` : 'Flagged a posting', to: a.flag ? 'Open' : undefined, toBad: true, reason: a.reason ? [a.reason, a.note].filter(Boolean).join(' — ') : a.note };
   if (e.action === 'proof_requested') return { title: 'Asked for a proof' };
 
@@ -49,7 +56,7 @@ export function describe(e: AuditLogEntry): { title: string; from?: string; to?:
     }
     case 'expense':
       return e.action === 'approved'
-        ? { title: 'Verified an expense', from: 'Recorded', to: `Posted · ${fmtValue(a.amount)}`, toGood: true }
+        ? { title: 'Approved an expense', from: 'Recorded', to: `Posted · ${fmtValue(a.amount)}`, toGood: true }
         : { title: 'Returned an expense', from: 'Recorded', to: 'Returned', toBad: true, reason: a.reason };
     case 'loan_decision': {
       const loan = `loan ${s?.loan_ref ?? ''}`.trim();
@@ -74,9 +81,9 @@ export function describe(e: AuditLogEntry): { title: string; from?: string; to?:
       return { title: `Returned ${whose}`, from: b.status === 'confirmed' ? 'Pending verification' : 'Submitted', to: 'Returned', toBad: true, reason: a.reason };
     }
     case 'membership_role':
-      if (e.action === 'role_revoked') return { title: 'Revoked an officer role', from: ROLE_LABEL[b.role] ?? b.role ?? 'Officer', to: 'Member', toBad: true };
-      if (a.role === 'owner') return { title: 'Handed over the Organizer role', from: ROLE_LABEL[b.role] ?? b.role ?? 'Member', to: 'Organizer' };
-      return { title: 'Changed a member’s role', from: ROLE_LABEL[b.role] ?? b.role ?? 'Member', to: ROLE_LABEL[a.role] ?? a.role };
+      if (e.action === 'role_revoked') return { title: 'Revoked an officer role', from: (b.role ? roleLabel(b.role) : 'Officer'), to: 'Member', toBad: true };
+      if (a.role === 'owner') return { title: 'Handed over the Organizer role', from: (b.role ? roleLabel(b.role) : 'Member'), to: 'Organizer' };
+      return { title: 'Changed a member’s role', from: (b.role ? roleLabel(b.role) : 'Member'), to: roleLabel(a.role) };
     case 'organizer_handover': {
       // UC-GM-10: the request's life — sent, then accepted / declined / cancelled.
       const title = {
@@ -94,12 +101,15 @@ export function describe(e: AuditLogEntry): { title: string; from?: string; to?:
       return e.action === 'approved'
         ? { title: 'Approved a membership request', from: 'Pending', to: 'Active', toGood: true }
         : { title: 'Rejected a membership request', from: 'Pending', to: 'Rejected', toBad: true, reason: a.reason };
+    case 'withdrawal':
+      if (e.action === 'released') return { title: `Paid out a withdrawal${name ? ` to ${name}` : ''}`, from: 'To release', to: `Posted · ${fmtValue(a.payout)}`, toGood: true };
+      return { title: e.action === 'verified' ? 'Verified a withdrawal' : 'Updated a withdrawal', to: a.status ?? undefined };
     case 'distribution':
       if (e.action === 'unverified') return { title: 'Undid the verification of the year-end distribution', from: 'Verified', to: 'Preview' };
       if (e.action === 'returned') return { title: 'Returned the year-end distribution to the Treasurer', from: b.status === 'verified' ? 'Verified' : 'Preview', to: 'Returned', reason: a.reason };
       return e.action === 'verified'
         ? { title: 'Verified the year-end distribution', from: 'Preview', to: `Verified · ${fmtValue(a.total_amount)}`, toGood: true }
-        : { title: 'Finalized the year-end distribution', from: 'Verified', to: `Finalized · ${fmtValue(a.total_amount)}`, toGood: true };
+        : { title: 'Approved the year-end distribution', from: b.status === 'previewed' ? 'Preview' : 'Verified', to: `Approved · ${fmtValue(a.total_amount)}`, toGood: true };
     case 'distribution_payout':
       return { title: `Released a year-end payout${a.member ? ` to ${a.member}` : ''}`, from: 'To release', to: `Released · ${fmtValue(a.amount)}`, toGood: true };
     case 'penalty':
@@ -109,11 +119,11 @@ export function describe(e: AuditLogEntry): { title: string; from?: string; to?:
     case 'reversal_request': {
       const of = entry ? ` of ${entry}` : '';
       const titles: Record<string, string> = {
-        initiated: `Started a reversal${of}`,
+        initiated: `Requested a correction${of}`,
         verified: `Verified the reversal${of}`,
         unverified: `Undid the verification of the reversal${of}`,
-        rejected: `Rejected the reversal${of}`,
-        finalized: s?.reversing_entry_ref ? `Approved reversal ${s.reversing_entry_ref}${of}` : `Approved the reversal${of}`,
+        rejected: `Rejected the correction${of}`,
+        finalized: s?.reversing_entry_ref ? `Approved correction ${s.reversing_entry_ref}${of}` : `Approved the correction${of}`,
       };
       return {
         title: titles[e.action] ?? 'Updated a reversal request',
@@ -157,19 +167,21 @@ export function describe(e: AuditLogEntry): { title: string; from?: string; to?:
 }
 
 /**
- * Did this entry sign a record off into the ledger? Since the two-step flow
- * (migration 0075) that's `verified`; before it, one `approved` contribution /
- * `confirmed` repayment posted directly. A `confirmed` repayment is now only
- * step one — it counts only when it says it posted (status 'paid').
+ * Did this entry post a record into the ledger (or approve it)? Since
+ * migration 0082 payments post when recorded and releases post when released;
+ * older rows posted on `verified`, or on an `approved` contribution /
+ * `confirmed` repayment before that.
  */
 export function isPostingSignoff(e: AuditLogEntry): boolean {
   const a = (e.after_data ?? {}) as Record<string, any>;
   switch (e.entity_type) {
-    case 'contribution': return e.action === 'verified' || (e.action === 'approved' && a.status === 'approved');
-    case 'loan_payment': return e.action === 'verified' || (e.action === 'confirmed' && a.status === 'paid');
-    case 'loan_disbursement': return e.action === 'verified';
+    // Since migration 0082 a payment posts when it's recorded; older rows were posted on verify.
+    case 'contribution': return e.action === 'verified' || (e.action === 'recorded' && a.status === 'approved') || (e.action === 'approved' && a.status === 'approved');
+    case 'loan_payment': return e.action === 'verified' || (e.action === 'recorded' && a.status === 'paid') || (e.action === 'confirmed' && a.status === 'paid');
+    case 'loan_disbursement': return e.action === 'verified' || (e.action === 'disbursed' && a.posted === true);
+    case 'withdrawal': return e.action === 'verified' || (e.action === 'released' && a.posted === true);
     case 'reversal_request': return e.action === 'verified' || e.action === 'finalized';
-    case 'distribution': return e.action === 'verified';
+    case 'distribution': return e.action === 'verified' || e.action === 'finalized';
     case 'expense': return e.action === 'approved';
     default: return false;
   }

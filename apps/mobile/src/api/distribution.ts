@@ -3,10 +3,10 @@
  * ----------------------------------------------------------------------------
  * Calls the distribution module of the API (M9) — the year-end close.
  *
- * Flow: Treasurer prepares a draft -> submits it (previewed) -> VERIFY (auditor) ->
- * finalize (owner) -> the Treasurer releases each member's payout, taking the
- * fund to 0 (migration 0078). Finalize can't be undone, and is blocked with a
- * 409 until an Auditor has verified the preview.
+ * Flow: Treasurer prepares a draft -> submits it (previewed) -> the Organizer
+ * checks it against the ledger and approves it (finalize) -> the Treasurer
+ * releases each member's payout, taking the fund to 0 (migrations 0078, 0082).
+ * Approving can't be undone.
  *
  * Formula (server-side, migration 0074): payout = capital + share of net income
  * − unpaid loan − unpaid penalties. Net income is shared BY HEADS at the time of
@@ -45,7 +45,7 @@ export interface Distribution {
   total_heads: number | null;
   submitted_by: string | null;
   submitted_at: string | null;
-  // migration 0075 — set when the Auditor returns it
+  // migration 0075 — set when the Organizer returns it
   returned_by: string | null;
   returned_at: string | null;
   return_reason: string | null;
@@ -159,27 +159,14 @@ export function previewDistribution(groupId: string) {
   return api.post<DistributionDetail>(`/api/groups/${groupId}/distributions/preview`);
 }
 
-/** POST — Treasurer submits the draft for verification; the Auditor is notified. */
+/** POST — Treasurer submits the draft; the Organizer is notified to approve it. */
 export function submitDistribution(groupId: string, id: string) {
   return api.post<{ distribution: Distribution }>(`/api/groups/${groupId}/distributions/${id}/submit`);
 }
 
-/** POST — Auditor verifies a previewed distribution; proceeds to the Owner for finalization. */
-/** POST — the Auditor who verified takes it back before the Organizer finalizes; it returns to 'previewed'. */
-export function unverifyDistribution(groupId: string, id: string) {
-  return api.post<{ message: string; distribution: Distribution }>(`/api/groups/${groupId}/distributions/${id}/unverify`);
-}
-
-/** POST — the Auditor sends the preview back to the Treasurer with notes (even after verifying it, until finalized). It becomes 'returned'. */
+/** POST — the Organizer sends the preview back to the Treasurer with notes instead of approving it. It becomes 'returned'. */
 export function returnDistribution(groupId: string, id: string, reason: string) {
   return api.post<{ message: string }>(`/api/groups/${groupId}/distributions/${id}/return`, { reason });
-}
-
-export function verifyDistribution(groupId: string, id: string, notes?: string) {
-  return api.post<{ message: string; distribution: Distribution }>(
-    `/api/groups/${groupId}/distributions/${id}/verify`,
-    { notes },
-  );
 }
 
 /** GET — list all distributions for the group. */

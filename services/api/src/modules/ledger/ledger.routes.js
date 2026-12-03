@@ -10,12 +10,12 @@ const service = require('./ledger.service');
 const { logAudit } = require('../../lib/auditLog');
 
 // One posting with the record behind it, what reversed it, and its audit
-// trail — the officers' entry page. Officers only: it names who recorded and
-// verified each record.
+// trail — the officers' entry page. Officers only: it names who recorded
+// each record.
 router.get(
   '/groups/:groupId/ledger/entries/:entryId',
   requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const detail = await service.entryDetail({ groupId: req.params.groupId, entryId: req.params.entryId });
@@ -25,12 +25,12 @@ router.get(
   }
 );
 
-// Step 1 (UC-LG-01): the Treasurer starts a reversal, with a reason. Does NOT
-// touch the ledger yet — see /verify and /finalize below.
+// Step 1 (UC-LG-01): an officer requests a correction, with a reason. Does
+// NOT touch the ledger yet — the other officer approves it (/finalize).
 router.post(
   '/groups/:groupId/ledger/:entryId/reverse',
   requireAuth,
-  requireGroupRole(['treasurer']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const { reason } = req.body;
@@ -41,21 +41,22 @@ router.post(
       if (entry.group_id !== req.params.groupId) {
         return res.status(400).json({ error: 'Ledger entry does not belong to this group' });
       }
-      const request = await service.initiateReversal({
+      const { request, approverRole } = await service.initiateReversal({
         entryId: req.params.entryId,
         groupId: req.params.groupId,
         reason: reason.trim(),
         initiatedBy: req.member.id,
+        initiatorRole: req.membership.role,
       });
       await logAudit({
         groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
         action: 'initiated', entityType: 'reversal_request', entityId: request.id,
         before: { entry_stands: true }, after: { entry_id: req.params.entryId, reason: reason.trim(), amount: entry.amount },
       });
-      res.status(201).json({ message: 'Reversal requested — awaiting Auditor verification', request });
+      res.status(201).json({ message: `Correction requested — waiting for the ${approverRole === 'owner' ? 'Organizer' : 'Treasurer'} to approve`, request });
     } catch (err) {
-      if (err.status === 409 || (err.message && err.message.includes('Cannot reverse'))) {
-        return res.status(409).json({ error: err.message });
+      if (err.status === 409 || err.status === 403 || (err.message && err.message.includes('Cannot reverse'))) {
+        return res.status(err.status === 403 ? 403 : 409).json({ error: err.message });
       }
       next(err);
     }
@@ -66,7 +67,7 @@ router.post(
 router.get(
   '/groups/:groupId/reversal-requests',
   requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const requests = await service.listReversalRequests({ groupId: req.params.groupId, status: req.query.status });
@@ -75,110 +76,49 @@ router.get(
   }
 );
 
-// Auditor verifies a pending reversal request (TC-026) — proceeds to the
-// Owner for final approval. Treasurer/Owner only get through when the entry
-// is the Auditor's own (see reversalReviewBlock).
-router.post(
-  '/groups/:groupId/reversal-requests/:id/verify',
-  requireAuth,
-  requireGroupRole(['auditor', 'treasurer', 'owner']),
-  async (req, res, next) => {
-    try {
-      const blocked = await service.reversalReviewBlock({
-        requestId: req.params.id, groupId: req.params.groupId,
-        memberId: req.member.id, membershipId: req.membership.id, role: req.membership.role,
-      });
-      if (blocked) return res.status(403).json({ error: blocked });
-      const request = await service.verifyReversal({
-        requestId: req.params.id,
-        verifiedBy: req.member.id,
-        notes: req.body?.notes,
-      });
-      if (!request) return res.status(409).json({ error: 'Request is not pending verification' });
-      await logAudit({
-        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-        action: 'verified', entityType: 'reversal_request', entityId: req.params.id,
-        before: { status: 'pending_verification' }, after: { status: 'verified', notes: req.body?.notes ?? null },
-      });
-      res.json({ message: 'Reversal verified — awaiting Organizer approval', request });
-    } catch (err) { next(err); }
-  }
-);
-
-// Undo a verification while the reversal still waits for the Organizer — only the officer who verified it.
-router.post(
-  '/groups/:groupId/reversal-requests/:id/unverify',
-  requireAuth,
-  requireGroupRole(['auditor', 'treasurer', 'owner']),
-  async (req, res, next) => {
-    try {
-      const current = await service.getReversalRequest(req.params.id);
-      if (current.group_id !== req.params.groupId) return res.status(400).json({ error: 'Reversal request does not belong to this group' });
-      if (current.verified_by !== req.member.id) return res.status(403).json({ error: 'Only the officer who verified this reversal can undo it' });
-      const request = await service.unverifyReversal({ requestId: req.params.id, memberId: req.member.id });
-      if (!request) return res.status(409).json({ error: 'The Organizer has already decided this reversal' });
-      await logAudit({
-        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-        action: 'unverified', entityType: 'reversal_request', entityId: req.params.id,
-        before: { status: 'verified' }, after: { status: 'pending_verification' },
-      });
-      res.json({ message: 'Verification undone — the reversal is back for review', request });
-    } catch (err) { next(err); }
-  }
-);
-
-// Reject a reversal, with a reason — the Auditor while it's pending
-// verification (step 2), or the Organizer once verified (step 3). Nothing is
-// posted either way; the Treasurer is told why.
+// Reject a correction, with a reason — the approving officer. Nothing is
+// posted; the officer who requested it is told why.
 router.post(
   '/groups/:groupId/reversal-requests/:id/reject',
   requireAuth,
-  requireGroupRole(['auditor', 'treasurer', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const reason = (req.body?.reason ?? req.body?.notes ?? '').trim();
       if (!reason) return res.status(400).json({ error: 'reason is required to reject a reversal' });
       const current = await service.getReversalRequest(req.params.id);
       if (current.group_id !== req.params.groupId) return res.status(400).json({ error: 'Reversal request does not belong to this group' });
+      const blocked = await service.reversalDecisionBlock({
+        request: current, memberId: req.member.id, membershipId: req.membership.id, role: req.membership.role,
+      });
+      if (blocked) return res.status(403).json({ error: blocked });
 
-      let fromStatus;
-      if (current.status === 'verified') {
-        if (req.membership.role !== 'owner') return res.status(403).json({ error: 'Only the Organizer can reject a verified reversal' });
-        if ([current.initiated_by, current.verified_by].includes(req.member.id)) {
-          return res.status(403).json({ error: 'The person who started or verified a reversal cannot also decide it' });
-        }
-        fromStatus = 'verified';
-      } else {
-        const blocked = await service.reversalReviewBlock({
-          requestId: req.params.id, groupId: req.params.groupId,
-          memberId: req.member.id, membershipId: req.membership.id, role: req.membership.role,
-        });
-        if (blocked) return res.status(403).json({ error: blocked });
-        fromStatus = 'pending_verification';
-      }
-
-      const request = await service.rejectReversal({ requestId: req.params.id, rejectedBy: req.member.id, reason, fromStatus });
+      const request = await service.rejectReversal({ requestId: req.params.id, rejectedBy: req.member.id, reason });
       if (!request) return res.status(409).json({ error: 'This reversal is no longer waiting for a decision' });
       await logAudit({
         groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
         action: 'rejected', entityType: 'reversal_request', entityId: req.params.id,
-        before: { status: fromStatus }, after: { status: 'rejected', reason },
+        before: { status: current.status }, after: { status: 'rejected', reason },
       });
       res.json({ message: 'Reversal rejected — the entry stands', request });
     } catch (err) { next(err); }
   }
 );
 
-// Step 3 (UC-LG-03): the Organizer approves a verified reversal — the only
-// step that posts the reversing entry (approve_reversal, migration 0063).
+// Step 2 (UC-LG-03): the other officer approves the correction — the only
+// step that posts the reversing entry (approve_reversal, migration 0082).
 router.post(
   '/groups/:groupId/reversal-requests/:id/finalize',
   requireAuth,
-  requireGroupRole(['owner']),
+  requireGroupRole(['owner', 'treasurer']),
   async (req, res, next) => {
     try {
       const current = await service.getReversalRequest(req.params.id);
       if (current.group_id !== req.params.groupId) return res.status(400).json({ error: 'Reversal request does not belong to this group' });
+      const blocked = await service.reversalDecisionBlock({
+        request: current, memberId: req.member.id, membershipId: req.membership.id, role: req.membership.role,
+      });
+      if (blocked) return res.status(403).json({ error: blocked });
       const { request, reversalEntry } = await service.finalizeReversal({
         requestId: req.params.id,
         finalizedBy: req.member.id,

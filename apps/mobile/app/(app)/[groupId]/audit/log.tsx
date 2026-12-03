@@ -16,8 +16,8 @@ type FilterKey = 'all' | AuditKind;
 const FILTERS: { key: FilterKey; label: string }[] = [
   { key: 'all', label: 'All' },
   { key: 'recorded', label: 'Recorded' },
-  { key: 'verifications', label: 'Verifications' },
-  { key: 'flags', label: 'Flags and findings' },
+  { key: 'decisions', label: 'Decisions' },
+  { key: 'disputes', label: 'Disputes' },
   { key: 'reversals', label: 'Reversals' },
 ];
 

@@ -42,7 +42,7 @@ router.post('/groups/:groupId/cycles', requireAuth,
 
 // List cycles (any member)
 router.get('/groups/:groupId/cycles', requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const cycles = await service.listCycles(req.params.groupId);
@@ -74,7 +74,7 @@ router.post('/groups/:groupId/cycles/:id/activate', requireAuth,
 
 // What still stops a cycle from closing (officers)
 router.get('/groups/:groupId/cycles/:id/close-check', requireAuth,
-  requireGroupRole(['owner', 'treasurer', 'auditor']),
+  requireGroupRole(['owner', 'treasurer']),
   async (req, res, next) => {
     try {
       res.json({ blockers: await service.closeBlockers(req.params.groupId, req.params.id) });
@@ -101,7 +101,7 @@ router.post('/groups/:groupId/cycles/:id/close', requireAuth,
 
 // Expected vs collected contributions for a cycle (any member)
 router.get('/groups/:groupId/cycles/:id/progress', requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const progress = await service.cycleProgress(req.params.id);

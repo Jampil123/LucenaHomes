@@ -57,12 +57,10 @@ async function main() {
   await call('POST', `/admin/verifications/${memberBId}/approve`, await signIn({ email: 'e2e.admin@kapitpondo.test', password: 'KapitE2E_Admin1!' }).then(x => x.token));
   await call('PATCH', `/groups/${groupId}/members/${memberBId}/role`, a.token, { role: 'treasurer' });
 
-  console.log('\n--- fund the group: Member B contributes, Member A approves (cash inflow) ---');
+  console.log('\n--- fund the group: Member B contributes; it posts on submit (cash inflow) ---');
   r = await call('POST', `/groups/${groupId}/cycles`, a.token, { name: 'Cash Cycle', contribution_amount: '5000.00', start_date: '2026-01-01' });
   const cycleId = r.json.cycle.id;
   r = await call('POST', `/groups/${groupId}/contributions`, b.token, { cycle_id: cycleId, amount: 5000 });
-  const contribId = r.json.contribution.id;
-  await call('POST', `/groups/${groupId}/contributions/${contribId}/approve`, a.token);
   r = await call('GET', `/groups/${groupId}/liquidity`, a.token);
   console.log('available cash:', r.json.available_cash);
 

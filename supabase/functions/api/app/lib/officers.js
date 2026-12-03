@@ -2,14 +2,19 @@
 import supabase from '../config/supabase.js';
 import { notify } from './notifications.js';
 // services/api/src/lib/officers.js
-// KapitPondo — Who holds a role in a group, and nudging them when a record
-// lands on their step of the two-step money flow (migration 0075). The SQL
-// functions decide who MAY act; this only tells the right people something is
-// waiting. Mirrors money_in_confirm_role / money_in_verify_role /
-// loan_duty_role so the notification goes where the check will pass.
+// KapitPondo — Who holds a role in a group, and nudging them when something
+// lands on their desk. A group has two officers: the Organizer (owner) and the
+// Treasurer (migration 0082). The SQL functions decide who MAY act; this only
+// tells the right people something is waiting. Mirrors loan_approver_role and
+// reversal_approver_role so the notification goes where the check will pass.
 
 
-const ROLE_LABEL = { owner: 'Organizer', treasurer: 'Treasurer', auditor: 'Auditor', member: 'Member' };
+const ROLE_LABEL = { owner: 'Organizer', treasurer: 'Treasurer', member: 'Member' };
+const OFFICER_ROLES = ['owner', 'treasurer'];
+const ALL_ROLES = ['owner', 'treasurer', 'member'];
+
+/** Display name for any stored role. Roles that no longer exist show as "Officer". */
+const roleLabel = (role) => ROLE_LABEL[role] ?? 'Officer';
 
 async function roleOf(groupId, memberId) {
   const { data, error } = await supabase
@@ -28,23 +33,12 @@ async function holdersOf(groupId, role) {
   return data.map((m) => m.member_id);
 }
 
-// Same rules as the SQL helpers in 0075.
-const confirmRole = (payerRole) => (payerRole === 'treasurer' ? 'owner' : 'treasurer');
-async function verifyRole(groupId, payerRole, recorderRole = null) {
-  if (payerRole === 'auditor' || recorderRole === 'auditor') return 'owner';
-  return (await holdersOf(groupId, 'auditor')).length ? 'auditor' : 'owner';
-}
-const LOAN_DUTY = {
-  approve: (b) => (b === 'owner' ? 'auditor' : 'owner'), // see loanApproverRole for the no-Auditor fallback (0072)
-  review: (b) => (b === 'auditor' ? 'treasurer' : 'auditor'),
-  release: () => 'treasurer', // the Treasurer releases their own loan too (0070)
-  verify: (b) => (b === 'auditor' ? 'owner' : 'auditor'),
-};
+/** Nobody approves their own: the Treasurer decides the Organizer's own loan, penalty or correction; the Organizer everyone else's. */
+const otherOfficer = (ownerRole) => (ownerRole === 'owner' ? 'treasurer' : 'owner');
 
-/** Who decides this borrower's loan in this group: the Auditor decides the Organizer's own (E6, 0072), or the Treasurer when there's no Auditor. Mirrors loan_approver_role. */
-async function loanApproverRole(groupId, borrowerRole) {
-  if (borrowerRole !== 'owner') return 'owner';
-  return (await holdersOf(groupId, 'auditor')).length ? 'auditor' : 'treasurer';
+/** Who decides this borrower's loan. Mirrors loan_approver_role (0082). */
+async function loanApproverRole(_groupId, borrowerRole) {
+  return otherOfficer(borrowerRole);
 }
 
 /** Notify everyone holding `role` except the people listed in `skip` (payer, recorder...). */
@@ -53,6 +47,9 @@ async function notifyRole({ groupId, role, skip = [], type, title, message }) {
   await Promise.all(ids.map((memberId) => notify({ memberId, groupId, type, title, message })));
 }
 
-const __exports = { ROLE_LABEL, roleOf, holdersOf, confirmRole, verifyRole, LOAN_DUTY, loanApproverRole, notifyRole };
+const __exports = {
+  ROLE_LABEL, OFFICER_ROLES, ALL_ROLES, roleLabel,
+  roleOf, holdersOf, otherOfficer, loanApproverRole, notifyRole,
+};
 export default __exports;
-export { ROLE_LABEL, roleOf, holdersOf, confirmRole, verifyRole, LOAN_DUTY, loanApproverRole, notifyRole };
+export { ROLE_LABEL, OFFICER_ROLES, ALL_ROLES, roleLabel, roleOf, holdersOf, otherOfficer, loanApproverRole, notifyRole };

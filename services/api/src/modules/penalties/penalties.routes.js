@@ -10,7 +10,7 @@ const { logAudit } = require('../../lib/auditLog');
 // the contributions list (see contributions.routes.js's checkLatePenaltiesIfDue).
 router.post('/groups/:groupId/penalties/check',
   requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const created = await service.checkLatePenalties(req.params.groupId);
@@ -23,7 +23,7 @@ router.post('/groups/:groupId/penalties/check',
 // "unsettled penalty" deduction) — no group-wide visibility.
 router.get('/groups/:groupId/penalties/mine',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const penalties = await service.listPenalties({
@@ -39,7 +39,7 @@ router.get('/groups/:groupId/penalties/mine',
 // List penalties (officers)
 router.get('/groups/:groupId/penalties',
   requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const penalties = await service.listPenalties({ groupId: req.params.groupId, status: req.query.status });
@@ -49,10 +49,10 @@ router.get('/groups/:groupId/penalties',
 );
 
 // Waive a pending penalty, with a reason — TC-017 / UC-CT-05. The Organizer
-// waives members' penalties; the Auditor waives the Organizer's (see waiveRole).
+// waives members' penalties; the Treasurer waives the Organizer's (see waiveRole).
 router.post('/groups/:groupId/penalties/:id/waive',
   requireAuth,
-  requireGroupRole(['owner', 'auditor']),
+  requireGroupRole(['owner', 'treasurer']),
   async (req, res, next) => {
     try {
       const { reason } = req.body;

@@ -15,9 +15,8 @@ KapitPondo digitizes the traditional paluwagan model by giving each group a stru
 | Role | Scope | Responsibility |
 |---|---|---|
 | System Administrator (Sysadmin) | Platform-wide | Identity verification, system monitoring |
-| Group Owner (Organizer) | One group | Governance, lending decisions, finalization |
-| Group Treasurer | One group | Records money movement (contributions, repayments, disbursement, expenses) |
-| Group Auditor | One group | Verifies/approves Treasurer postings, reviews proofs |
+| Group Owner (Organizer) | One group | Governance; approves loans, expenses, corrections and the year-end distribution |
+| Group Treasurer | One group | Holds the cash; checks incoming payments, releases loans and payouts, records expenses |
 | Group Member | Self-service | Joins groups, contributes, requests/repays loans |
 
 **Core control rule (segregation of duties):** the person who records a transaction can never be the one who approves it. Loan authorization (Owner) is separate from loan disbursement (Treasurer).
@@ -55,7 +54,7 @@ The project is organized as a multi-app workspace with three runnable targets:
 |---|---|
 | API | Backend server — auth, ledger, business logic, database access |
 | Mobile | Member-facing app — contributions, loans, ledger, notifications |
-| Admin | Web dashboard for Sysadmin / Owner / Treasurer / Auditor workflows |
+| Admin | Web dashboard for Sysadmin / Organizer / Treasurer workflows |
 
 ## Getting Started
 
@@ -101,7 +100,7 @@ Each app is started with its own script. Run these in separate terminal windows/
    npm run dev:admin
    ```
 
-   Web dashboard used by Sysadmin, Owner, Treasurer, and Auditor roles. Also requires the API to be running.
+   Web dashboard used by Sysadmin, Organizer, and Treasurer roles. Also requires the API to be running.
 
 ### Suggested Run Order
 

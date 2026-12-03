@@ -1,5 +1,5 @@
 // Live verification of TC-010: an unverified member cannot be appointed
-// Treasurer/Auditor. Freshly seeded accounts: Member A gets verified first
+// Treasurer. Freshly seeded accounts: Member A gets verified first
 // (needed to pass the create-group gate and act as owner); Member B is left
 // unverified throughout — that's the one we try to appoint as an officer.
 const { createClient } = require('@supabase/supabase-js');

@@ -23,7 +23,7 @@ import { buildTimeline, type PeriodKind } from '@/features/contributions/periods
 type Filter = 'all' | 'arrears' | 'loans' | 'clear' | 'suspended';
 type Sort = 'owed' | 'name';
 
-const ROLE_LABEL: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', auditor: 'Auditor' };
+const ROLE_LABEL: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer' };
 const DOT_TONE: Record<PeriodKind, string> = {
   paid: intent.success.base, review: intent.info.base, rejected: intent.danger.base,
   late: intent.danger.base, due: semantic.surfaceAlt, upcoming: semantic.surfaceAlt,

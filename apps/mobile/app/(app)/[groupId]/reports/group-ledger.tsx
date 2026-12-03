@@ -1,16 +1,14 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { View, ScrollView, Pressable, ActivityIndicator, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowUpRight, ArrowDownRight, Receipt, Search, Flag, FileDown } from 'lucide-react-native';
+import { ArrowUpRight, ArrowDownRight, Receipt, Search, FileDown } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { BandHeader } from '@/components/shared/DashboardBand';
 import { PillFilters } from '@/components/shared/PillFilters';
 import { semantic, intent } from '@/theme/colors';
 import { formatPeso } from '@/lib/money';
 import { useActiveGroup } from '@/context/GroupContext';
-import { useQuery } from '@/hooks/useApi';
-import { listFlags } from '@/api/flags';
 import { useFundSummary, useFundLedger } from '@/features/reporting/reporting.hooks';
 import { shareGroupLedgerPdf } from '@/features/reporting/groupLedgerPdf';
 import { Alert } from '@/lib/alert';
@@ -22,7 +20,7 @@ const CARD_SHADOW = {
   boxShadow: '0px 5px 16px rgba(42,62,75,0.06)',
 } as const;
 
-type Filter = 'all' | 'contribution' | 'loan_repayment' | 'loan_disbursement' | 'flagged';
+type Filter = 'all' | 'contribution' | 'loan_repayment' | 'loan_disbursement' | 'expense';
 
 const TYPE_LABEL: Partial<Record<LedgerEntryType, string>> = {
   contribution: 'Contribution',
@@ -66,7 +64,7 @@ function iconTone(e: LedgerEntry): { bg: string; fg: string; Icon: any } {
 }
 
 /** `balance` is the group's cash on hand right after this posting. */
-function Row({ e, balance, mine, flagged, onPress }: { e: LedgerEntry; balance: number; mine: boolean; flagged: boolean; onPress?: () => void }) {
+function Row({ e, balance, mine, onPress }: { e: LedgerEntry; balance: number; mine: boolean; onPress?: () => void }) {
   const tone = iconTone(e);
   const credit = e.direction === 'credit';
   const who = e.membership?.members?.full_name ?? (e.entry_type === 'expense' ? 'Group' : null);
@@ -89,7 +87,6 @@ function Row({ e, balance, mine, flagged, onPress }: { e: LedgerEntry; balance: 
               <Text style={{ fontSize: 9, fontFamily: 'Poppins_700Bold', color: '#fff' }}>You</Text>
             </View>
           ) : null}
-          {flagged ? <Flag size={12} color={intent.danger.text} fill={intent.danger.text} /> : null}
         </View>
         {who ? (
           <Text variant="caption" color="secondary" style={{ marginTop: 2, fontFamily: 'Poppins_500Medium' }}>{who}</Text>
@@ -156,7 +153,7 @@ function SummaryCard({ cash, loading, postings, rows, footnote }: {
 
 /**
  * One Group Ledger for every role — each posting by name and amount, search,
- * filters and month balances. Flags stay Auditor/Organizer-only. Tapping a
+ * filters and month balances. Tapping a
  * row opens the officers' entry detail; a member can open only their own
  * postings (in their activity detail) — the entry-detail route, with its
  * sign-off and proof context, stays officer-only.
@@ -175,13 +172,7 @@ function GroupLedgerList({ groupId }: { groupId: string }) {
   const router = useRouter();
   const [exporting, setExporting] = useState(false);
   const fund = useFundSummary(groupId);
-  // Flags are Auditor/Organizer-only on the API, so the Treasurer gets no Flagged chip.
-  const canSeeFlags = role === 'auditor' || role === 'owner';
   const isMember = role === 'member';
-  const flagsFn = useCallback(() => (canSeeFlags ? listFlags(groupId, 'open') : Promise.resolve([])), [groupId, canSeeFlags]);
-  const flags = useQuery(flagsFn, [groupId, canSeeFlags], canSeeFlags ? { table: 'audit_flags', filter: `group_id=eq.${groupId}` } : null);
-  const flaggedNos = useMemo(() => new Set((flags.data ?? []).map((f) => f.record?.entry_no).filter((n): n is number => n != null)), [flags.data]);
-  const isFlagged = (e: LedgerEntry) => e.entry_no != null && flaggedNos.has(e.entry_no);
   // Explicit, generous limit — the default server-side cap (300) is fine for
   // a young group, but this page's breakdown is summed
   // from exactly what's fetched (see composition below), so once a
@@ -214,7 +205,7 @@ function GroupLedgerList({ groupId }: { groupId: string }) {
 
   const q = search.trim().toLowerCase();
   const filtered = withBalance.filter(({ e }) => {
-    if (filter === 'flagged' ? !isFlagged(e) : filter !== 'all' && e.entry_type !== filter) return false;
+    if (filter !== 'all' && e.entry_type !== filter) return false;
     if (!q) return true;
     return [e.membership?.members?.full_name, TYPE_LABEL[e.entry_type], e.description, entryRef(e), e.entry_no != null ? String(1000 + e.entry_no) : null]
       .some((v) => v?.toLowerCase().includes(q));
@@ -251,7 +242,7 @@ function GroupLedgerList({ groupId }: { groupId: string }) {
     { key: 'contribution', label: 'Contributions' },
     { key: 'loan_repayment', label: 'Loan repayments' },
     { key: 'loan_disbursement', label: 'Loan release' },
-    ...(canSeeFlags ? [{ key: 'flagged' as const, label: 'Flagged' }] : []),
+    { key: 'expense', label: 'Expenses' },
   ];
 
   // PDF statement of every posting loaded (not just the current filter/search), oldest first.
@@ -325,7 +316,7 @@ function GroupLedgerList({ groupId }: { groupId: string }) {
                   const mine = e.membership_id === membership?.id;
                   return (
                     <Row
-                      key={e.id} e={e} balance={balance} mine={mine} flagged={isFlagged(e)}
+                      key={e.id} e={e} balance={balance} mine={mine}
                       onPress={
                         !isMember ? () => router.push({ pathname: '/(app)/[groupId]/ledger/[entryId]' as any, params: { groupId, entryId: e.id } })
                         : mine ? () => router.push({ pathname: '/(app)/[groupId]/activity/[entryId]' as any, params: { groupId, entryId: e.id } })

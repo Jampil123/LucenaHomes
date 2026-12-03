@@ -15,7 +15,6 @@ import { semantic, intent, shadowToken } from '@/theme/colors';
 import { formatPeso, toAmountString } from '@/lib/money';
 import { uploadImage } from '@/lib/upload';
 import { useAuth } from '@/context/AuthContext';
-import { useActiveGroup } from '@/context/GroupContext';
 import { headLabel, type PaymentMethod } from '@/api/lending';
 import { useLoan, useSubmitRepayment } from '@/features/lending/lending.hooks';
 import { remainingInterest } from '@/features/lending/remainingInterest';
@@ -27,25 +26,10 @@ const METHODS: { key: PaymentMethod; icon: any; tileLabel: string; refLabel: str
   {
     key: 'cash', icon: Banknote, tileLabel: 'Cash',
     refLabel: 'Receipt or slip number', ph: 'e.g. slip 041',
-    dropTitle: 'Photo of the signed slip', dropSub: 'The Auditor checks against this. No slip? A receipt number is generated for you.',
+    dropTitle: 'Photo of the signed slip', dropSub: 'The borrower can check against this. No slip? A receipt number is generated for you.',
     required: false, warn: true,
   },
 ];
-
-function Notice({ tone, title, body }: { tone: 'info' | 'warning' | 'danger' | 'success'; title: string; body: string }) {
-  const t = intent[tone];
-  return (
-    <View style={{ flexDirection: 'row', gap: 11, alignItems: 'flex-start', backgroundColor: t.soft, borderRadius: 16, padding: 14 }}>
-      <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: t.base, alignItems: 'center', justifyContent: 'center', marginTop: 1 }}>
-        <AlertTriangle size={12} color="#fff" />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text variant="label" style={{ fontSize: 12.5, color: t.text }}>{title}</Text>
-        <Text variant="caption" color="secondary" style={{ marginTop: 3, lineHeight: 16 }}>{body}</Text>
-      </View>
-    </View>
-  );
-}
 
 function AllocRow({ label, value, tone }: { label: string; value: string; tone?: 'pen' | 'int' | 'pri' | 'bal' }) {
   const color = tone === 'pen' ? intent.danger.text : tone === 'int' ? intent.warning.text : tone === 'pri' ? semantic.brandDark : semantic.textPrimary;
@@ -61,9 +45,7 @@ export default function RecordLoanRepayment() {
   const { groupId, loanId } = useLocalSearchParams<{ groupId: string; loanId: string }>();
   const router = useRouter();
   const { member } = useAuth();
-  const { role } = useActiveGroup();
   // Backend rule (migration 0062): a Treasurer's entry must be confirmed by the Owner.
-  const confirmer = role === 'treasurer' ? 'the Organizer' : 'another officer';
 
   const { data, loading } = useLoan(groupId!, loanId);
   const loan = data?.loan ?? null;
@@ -132,9 +114,7 @@ export default function RecordLoanRepayment() {
         proof_url,
       });
       if (ok !== undefined) {
-        toast(ok.payment?.status === 'confirmed'
-          ? `${formatPeso(amt)} recorded — waiting for the Auditor’s verification`
-          : `${formatPeso(amt)} recorded — waiting for ${confirmer} to confirm`);
+        toast(`${formatPeso(amt)} recorded and posted`);
         goBack(router);
       } else if (submit.error) {
         Alert.alert('Could not record', submit.error.message);
@@ -167,10 +147,6 @@ export default function RecordLoanRepayment() {
                 </Text>
               </View>
             </View>
-
-            {isSelf ? (
-              <Notice tone="warning" title="You're recording your own repayment" body={`You can't confirm it yourself — ${confirmer} will.`} />
-            ) : null}
 
             <View>
               <Text style={{ fontSize: 13, fontFamily: 'Poppins_600SemiBold', color: semantic.textPrimary, marginBottom: 9 }}>What was paid</Text>
@@ -241,7 +217,7 @@ export default function RecordLoanRepayment() {
 
             <Button label="Record repayment" onPress={onSubmit} loading={saving} disabled={disabled} />
             <Text variant="caption" color="secondary" style={{ textAlign: 'center', marginTop: -8 }}>
-              {!amtNum ? 'Enter the amount received' : tooMuch ? `Only ${formatPeso(maxAmount)} is left to repay` : needsRef ? `A ${methodCfg.refLabel.toLowerCase()} is required` : `Goes to ${confirmer} for confirmation`}
+              {!amtNum ? 'Enter the amount received' : tooMuch ? `Only ${formatPeso(maxAmount)} is left to repay` : needsRef ? `A ${methodCfg.refLabel.toLowerCase()} is required` : 'Posts to the ledger right away'}
             </Text>
           </>
         )}

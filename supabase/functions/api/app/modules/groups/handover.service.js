@@ -65,7 +65,7 @@ async function options(groupId) {
 
   const people = (roster.data ?? []).filter((m) => m.role !== 'owner').map((m) => {
     const verified = m.members?.verification_status === 'verified';
-    const officer = m.role === 'treasurer' || m.role === 'auditor';
+    const officer = m.role === 'treasurer';
     return {
       member_id: m.member_id,
       full_name: m.members?.full_name ?? null,
@@ -75,7 +75,7 @@ async function options(groupId) {
       joined_at: m.joined_at,
       eligible: verified && !officer,
       // E3: an officer must have their role revoked first; unverified accounts can't hold the role.
-      blocked: officer ? `Currently ${m.role === 'treasurer' ? 'the Treasurer' : 'the Auditor'} — revoke that role first` : verified ? null : 'Account not verified',
+      blocked: officer ? 'Currently the Treasurer — revoke that role first' : verified ? null : 'Account not verified',
     };
   });
 

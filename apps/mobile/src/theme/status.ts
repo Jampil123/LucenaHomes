@@ -30,12 +30,11 @@ export const membershipStatus: Record<string, StatusMeta> = {
   exited:    { intent: 'neutral', label: 'Exited' },
 };
 
-// Role accents (per-group). Owner/Treasurer/Auditor get brand-leaning colors;
+// Role accents (per-group). Organizer/Treasurer get brand-leaning colors;
 // plain member stays neutral.
 export const membershipRole: Record<string, StatusMeta> = {
   owner:     { intent: 'primary', label: 'Organizer' },
   treasurer: { intent: 'info',    label: 'Treasurer' },
-  auditor:   { intent: 'accent',  label: 'Auditor' },
   member:    { intent: 'neutral', label: 'Member' },
 };
 

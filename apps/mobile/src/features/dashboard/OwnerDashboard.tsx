@@ -101,8 +101,6 @@ function FinalizeCard({ groupId, go }: { groupId: string; go: (r: string) => voi
 
   if (!current) return null;
 
-  const verified = current.status === 'verified';
-
   return (
     <>
       <SectionHead title="Cycle closing" />
@@ -114,25 +112,23 @@ function FinalizeCard({ groupId, go }: { groupId: string; go: (r: string) => voi
           <Text style={{ fontSize: 15, fontFamily: 'Poppins_700Bold', color: '#fff' }}>Year-end distribution</Text>
         </View>
         <Text style={{ fontSize: 12.5, lineHeight: 18, color: '#A9C4CF' }}>
-          Finalizing posts every payout and locks the cycle permanently. It cannot be reopened.
+          Approving settles every payout and locks the figures. It cannot be undone.
         </Text>
 
         <View style={{ marginVertical: 14, gap: 9 }}>
           <Gate done label={`Preview prepared · ${shortDate(current.created_at)}`} />
-          <Gate done={verified} label="Verified by Auditor" />
-          <Gate done={false} label="Your finalization" />
+          <Gate done={false} label="Your check and approval" />
         </View>
 
         <Pressable
-          disabled={!verified}
           onPress={() => go('distribution/year-end')}
           style={{
             width: '100%', paddingVertical: 14, borderRadius: 13, alignItems: 'center',
-            backgroundColor: verified ? '#2FA8FF' : 'rgba(255,255,255,0.1)',
+            backgroundColor: '#2FA8FF',
           }}
         >
-          <Text style={{ fontSize: 14, fontFamily: 'Poppins_700Bold', color: verified ? '#052A47' : '#7794A2' }}>
-            {verified ? 'Review preview, then finalize' : 'Waiting on Auditor verification'}
+          <Text style={{ fontSize: 14, fontFamily: 'Poppins_700Bold', color: '#052A47' }}>
+            Review preview, then approve
           </Text>
         </Pressable>
         <Text style={{ fontSize: 11, color: '#87A5B2', textAlign: 'center', marginTop: 9, fontWeight: '600' }}>

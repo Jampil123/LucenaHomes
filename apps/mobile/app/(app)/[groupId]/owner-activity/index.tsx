@@ -10,7 +10,7 @@ import { useAuditLog } from '@/features/auditlog/auditlog.hooks';
 import { AuditTimeline } from '@/features/auditlog/AuditTimeline';
 import type { AuditLogEntry } from '@/api/auditLog';
 
-/** The Owner's view of the audit log: plain decisions, grouped by day — the Auditor keeps the detailed audit/log page. */
+/** The Owner's view of the audit log: plain decisions, grouped by day — the detailed trail is the audit/log page. */
 type Filter = 'all' | 'members' | 'loans' | 'money' | 'settings';
 
 const FILTER_TYPES: Record<Exclude<Filter, 'all'>, string[]> = {

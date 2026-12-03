@@ -1,7 +1,6 @@
 import { api } from './client';
 import type { Money } from '../lib/money';
 
-/** 'confirmed' = money confirmed as received, waiting for the independent verification that posts it (migration 0075). */
 /** The server's OCR reading of an uploaded proof (migration 0076). `read: false` = the photo couldn't be read. */
 export interface ProofReading {
   amount: number | null;
@@ -12,6 +11,7 @@ export interface ProofReading {
   read: boolean;
 }
 
+/** Submitting posts right away (migration 0082), so new rows land as 'approved'. 'submitted'/'confirmed' only appear on rows from before then. */
 export type ContributionStatus = 'pending' | 'submitted' | 'confirmed' | 'approved' | 'rejected' | 'late';
 export type PaymentMethod = 'gcash' | 'cash' | 'bank_transfer' | 'other';
 
@@ -39,13 +39,13 @@ export interface Contribution {
   rejection_reason: string | null;
   /** Who recorded this — the submitting member for a self-submission, or the officer for a walk-in. Null-safe: real column, wasn't listed before. */
   recorded_by: string | null;
-  /** True when an officer recorded this on a member's behalf (TC-018) rather than the member submitting it themselves. Still goes through the same submitted → different-officer-approves flow; the app just shows it in a separate "Awaiting Auditor" tab. */
+  /** True when an officer recorded this on a member's behalf (TC-018) rather than the member submitting it themselves. Posts the same way; the member sees it under "Recorded for me". */
   is_walk_in: boolean;
   /** Who recorded this, by name — the payer for a self-submission, an officer for a walk-in. */
   recorder: { full_name: string } | null;
-  /** Who approved this contribution — null until an officer confirms it. */
+  /** Who verified it under the old two-step flow; null for anything posted since migration 0082. */
   approver: { full_name: string } | null;
-  /** Step 1 of 2 (migration 0075): who confirmed the money arrived, and when. */
+  /** Old two-step flow only: who confirmed the money arrived, and when. */
   confirmed_by?: string | null;
   confirmed_at?: string | null;
   /** Set on a payment for the balance of an earlier period (its row id) — not a period of its own (0068). */
@@ -58,6 +58,8 @@ export interface Contribution {
   credit_granted?: Money;
   /** What the server read off the proof (0076); null until read. */
   proof_reading?: ProofReading | null;
+  /** The ledger entry this posted as — open it to request a correction. */
+  ledger_entry_id?: string | null;
   /** The payer's membership + name, joined server-side (listContributions only). */
   memberships: { member_id: string; heads: number; members: { full_name: string | null; avatar_url?: string | null } | null } | null;
 }
@@ -68,7 +70,7 @@ export interface SubmitContributionInput {
   payment_method?: PaymentMethod;
   proof_url?: string;
   external_reference?: string;
-  /** Officers only — record a walk-in payment on this member's behalf (TC-018). Still goes to 'submitted', awaiting approval from a DIFFERENT officer — segregation of duties applies the same as a member's own claim. */
+  /** Officers only — record a walk-in payment on this member's behalf (TC-018). Posts right away; the member is told and can dispute it. */
   membership_id?: string;
 }
 
@@ -78,7 +80,7 @@ export interface ContributionFilters extends Record<string, string | undefined> 
   membership_id?: string; // officers only
 }
 
-/** POST — submit a contribution claim (status: submitted). */
+/** POST — submit a contribution. It posts to the ledger right away (status: approved). */
 export function submitContribution(groupId: string, input: SubmitContributionInput) {
   return api.post<{ contribution: Contribution }>(`/api/groups/${groupId}/contributions`, input);
 }
@@ -92,42 +94,14 @@ export async function listContributions(groupId: string, filters: ContributionFi
   return res.contributions;
 }
 
-/**
- * POST — approve a contribution. Posts a ledger entry via the approve_contribution
- * RPC. Throws ApiError if the caller recorded it (segregation of duties).
- */
-export function approveContribution(groupId: string, contributionId: string) {
-  return api.post<{ contribution: Contribution; ledger_entry?: unknown }>(
-    `/api/groups/${groupId}/contributions/${contributionId}/approve`,
-  );
-}
-
-/** POST — step 1: the fund holder confirms the money arrived. Posts nothing. */
-export function confirmContribution(groupId: string, contributionId: string) {
-  return api.post<{ message: string; contribution: Contribution }>(`/api/groups/${groupId}/contributions/${contributionId}/confirm`);
-}
-
-/** POST — step 2: the independent check. This posts to the ledger. */
-export function verifyContribution(groupId: string, contributionId: string) {
-  return api.post<{ message: string; ledgerEntry: unknown }>(`/api/groups/${groupId}/contributions/${contributionId}/verify`);
-}
-
 /** POST — read (or re-read) the proof now, for records submitted before proofs were read automatically. */
 export function readContributionProof(groupId: string, contributionId: string) {
   return api.post<{ reading: ProofReading | null }>(`/api/groups/${groupId}/contributions/${contributionId}/read-proof`);
 }
 
-/** POST — the member's "This isn't right" on a contribution recorded for them. Raises a flag for the Auditor. */
+/** POST — the member's "This isn't right" on a contribution recorded for them. Tells both officers. */
 export function disputeContribution(groupId: string, contributionId: string, note?: string) {
   return api.post<{ message: string }>(`/api/groups/${groupId}/contributions/${contributionId}/dispute`, note ? { note } : undefined);
-}
-
-/** POST — reject a contribution (status: rejected). */
-export function rejectContribution(groupId: string, contributionId: string, reason?: string) {
-  return api.post<{ contribution: Contribution }>(
-    `/api/groups/${groupId}/contributions/${contributionId}/reject`,
-    reason ? { reason } : undefined,
-  );
 }
 
 /** GET — advisory check: has this GCash reference already been used in this group? Non-blocking — shown as a flag, never stops submission. */

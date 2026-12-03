@@ -178,7 +178,7 @@ async function rejectGcashProposal(groupId, approverId, reason) {
 
 // Change history for the GCash channel — Treasurer (their own proposals)
 // and Owner. Reads audit_log directly rather than going through
-// auditlog.service's listAuditLog (that endpoint is Auditor/Owner-only by
+// auditlog.service's listAuditLog (that endpoint is officers-only by
 // design, and this needs to be readable by the Treasurer too).
 async function listGcashHistory(groupId) {
   const { data, error } = await supabase
@@ -346,13 +346,13 @@ async function listMemberDirectory(groupId) {
 }
 
 async function updateMemberRole(groupId, memberId, role) {
-  if (role === 'treasurer' || role === 'auditor') {
-    // One person, one officer role; one holder per seat. Revoke first to change either.
+  if (role === 'treasurer') {
+    // One person, one officer role; one Treasurer. Revoke first to change it.
     const { data: seat, error: seatErr } = await supabase
       .from('memberships').select('member_id, role')
-      .eq('group_id', groupId).eq('status', 'active').in('role', ['owner', 'treasurer', 'auditor']);
+      .eq('group_id', groupId).eq('status', 'active').in('role', ['owner', 'treasurer']);
     if (seatErr) throw seatErr;
-    const label = role === 'treasurer' ? 'Treasurer' : 'Auditor';
+    const label = 'Treasurer';
     if (seat.some((m) => m.member_id === memberId)) {
       throw Object.assign(new Error('One person cannot hold two officer roles — revoke their current role first'), { status: 409 });
     }
@@ -386,7 +386,7 @@ async function updateMemberRole(groupId, memberId, role) {
   if (error) throw error;
 
   if (data) {
-    const ROLE_LABEL = { member: 'Member', treasurer: 'Treasurer', auditor: 'Auditor' };
+    const ROLE_LABEL = { member: 'Member', treasurer: 'Treasurer' };
     await notify({
       memberId,
       groupId,
@@ -399,7 +399,7 @@ async function updateMemberRole(groupId, memberId, role) {
   return { membership: data, previousRole: before?.role ?? null };
 }
 
-// The Organizer takes the Treasurer or Auditor role away; the member stays in
+// The Organizer takes the Treasurer role away; the member stays in
 // the group as a regular member. The officers' chat is gated by role (chat
 // routes and the messages RLS), so losing the role is leaving that room.
 async function revokeOfficer(groupId, memberId) {
@@ -417,7 +417,7 @@ async function revokeOfficer(groupId, memberId) {
     .select().single();
   if (error) throw error;
 
-  const label = before.role === 'treasurer' ? 'Treasurer' : 'Auditor';
+  const label = 'Treasurer';
   await notify({
     memberId, groupId, type: 'membership.role_changed',
     title: `Your ${label} role was removed`,
@@ -585,7 +585,7 @@ async function startWithdrawal(groupId, membershipId, actorId, note) {
   const w = await rpc409('start_withdrawal', { p_membership_id: membershipId, p_actor_id: actorId, p_note: note ?? null });
   await notify({
     memberId: m.member_id, groupId, type: 'withdrawal.started', title: 'Your withdrawal has started',
-    message: `The Treasurer will pay out ₱${Number(w.payout).toLocaleString('en-PH', { minimumFractionDigits: 2 })}, then the Auditor verifies it.`,
+    message: `The Treasurer will pay out ₱${Number(w.payout).toLocaleString('en-PH', { minimumFractionDigits: 2 })}. It's posted when they release it.`,
   });
   return w;
 }
@@ -600,17 +600,13 @@ async function getWithdrawal(groupId, withdrawalId) {
   return data;
 }
 
+// The Treasurer hands over the payout; that posts the settlement (0082).
 async function releaseWithdrawal(groupId, withdrawalId, actorId) {
-  await getWithdrawal(groupId, withdrawalId);
-  return rpc409('release_withdrawal', { p_withdrawal_id: withdrawalId, p_actor_id: actorId });
-}
-
-async function verifyWithdrawal(groupId, withdrawalId, actorId) {
   const w = await getWithdrawal(groupId, withdrawalId);
-  const data = await rpc409('verify_withdrawal', { p_withdrawal_id: withdrawalId, p_actor_id: actorId });
+  const data = await rpc409('release_withdrawal', { p_withdrawal_id: withdrawalId, p_actor_id: actorId });
   await notify({
     memberId: w.membership.member_id, groupId, type: 'withdrawal.verified', title: 'Your withdrawal is complete',
-    message: `Your settlement of ₱${Number(w.payout).toLocaleString('en-PH', { minimumFractionDigits: 2 })} was verified and posted.`,
+    message: `Your settlement of ₱${Number(w.payout).toLocaleString('en-PH', { minimumFractionDigits: 2 })} was paid out and posted.`,
   });
   return data;
 }
@@ -625,13 +621,13 @@ async function cancelWithdrawal(groupId, withdrawalId, actorId, reason) {
   return data;
 }
 
-// Open withdrawals — the Treasurer's and Auditor's sign-off queue.
+// Open withdrawals — the Treasurer's queue to release.
 async function listWithdrawals(groupId) {
   const { data, error } = await supabase
     .from('withdrawals')
     .select('*, membership:memberships!membership_id(member_id, members!memberships_member_id_fkey(full_name, avatar_url))')
     .eq('group_id', groupId)
-    .in('status', ['pending_release', 'released'])
+    .eq('status', 'pending_release')
     .order('created_at', { ascending: true });
   if (error) throw error;
   return data;
@@ -640,9 +636,9 @@ async function listWithdrawals(groupId) {
 const __exports = {
   createGroup, listMyGroups, getGroup, joinByCode, listPendingMembers, approveMember, rejectMember,
   listGroupMembers, listOfficers, listMemberDirectory, updateMemberRole, revokeOfficer, removeMember, leaveGroup, nudgeMember,
-  memberStanding, suspendMember, reactivateMember, startWithdrawal, releaseWithdrawal, verifyWithdrawal,
+  memberStanding, suspendMember, reactivateMember, startWithdrawal, releaseWithdrawal,
   cancelWithdrawal, listWithdrawals,
   submitGcashProposal, cancelGcashProposal, approveGcashProposal, rejectGcashProposal, listGcashHistory,
 };
 export default __exports;
-export { createGroup, listMyGroups, getGroup, joinByCode, listPendingMembers, approveMember, rejectMember, listGroupMembers, listOfficers, listMemberDirectory, updateMemberRole, revokeOfficer, removeMember, leaveGroup, nudgeMember, memberStanding, suspendMember, reactivateMember, startWithdrawal, releaseWithdrawal, verifyWithdrawal, cancelWithdrawal, listWithdrawals, submitGcashProposal, cancelGcashProposal, approveGcashProposal, rejectGcashProposal, listGcashHistory };
+export { createGroup, listMyGroups, getGroup, joinByCode, listPendingMembers, approveMember, rejectMember, listGroupMembers, listOfficers, listMemberDirectory, updateMemberRole, revokeOfficer, removeMember, leaveGroup, nudgeMember, memberStanding, suspendMember, reactivateMember, startWithdrawal, releaseWithdrawal, cancelWithdrawal, listWithdrawals, submitGcashProposal, cancelGcashProposal, approveGcashProposal, rejectGcashProposal, listGcashHistory };

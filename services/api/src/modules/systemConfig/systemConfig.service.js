@@ -9,7 +9,7 @@ const supabase = require('../../config/supabase');
 const { notify } = require('../../lib/notifications');
 const { TEMPLATE_DEFS, getSetting, setSetting } = require('../../lib/systemConfig');
 
-const OFFICER_ROLES = ['owner', 'treasurer', 'auditor'];
+const OFFICER_ROLES = ['owner', 'treasurer'];
 const POLICY_KINDS = ['terms', 'privacy', 'community'];
 
 class ValidationError extends Error {}

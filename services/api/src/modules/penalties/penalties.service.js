@@ -177,10 +177,10 @@ async function checkLatePenalties(groupId) {
         title: 'Late penalty applied',
         message: `Your contribution is overdue — a ${peso(penaltyAmount)} late penalty was added. Pay it together with the contribution.`,
       });
-      // The Organizer can't waive their own penalty, so the Auditor — who can — hears about it.
-      if (waiveRole(membership.role) === 'auditor') {
+      // The Organizer can't waive their own penalty, so the Treasurer — who can — hears about it.
+      if (waiveRole(membership.role) === 'treasurer') {
         await officers.notifyRole({
-          groupId, role: 'auditor', skip: [memberRow.member_id],
+          groupId, role: 'treasurer', skip: [memberRow.member_id],
           type: 'penalty.to_review', title: "Organizer's penalty to review",
           message: `The Organizer was charged a ${peso(penaltyAmount)} late penalty. Only you can waive it.`,
         });
@@ -285,8 +285,8 @@ async function settlePenaltiesFor({ contributionId, approverId }) {
 
 // Who may waive a penalty (UC-CT-05): the Organizer, except on their own —
 // waiving a charge on yourself is deciding in your own favour — which the
-// Auditor waives instead.
-const waiveRole = (payerRole) => (payerRole === 'owner' ? 'auditor' : 'owner');
+// Treasurer waives instead.
+const waiveRole = (payerRole) => officers.otherOfficer(payerRole);
 
 async function waivePenalty({ groupId, penaltyId, waivedBy, waiverRole, reason }) {
   const { data: penalty, error: pErr } = await supabase
@@ -300,7 +300,7 @@ async function waivePenalty({ groupId, penaltyId, waivedBy, waiverRole, reason }
   }
   const needed = waiveRole(penalty.membership?.role);
   if (waiverRole !== needed) {
-    throw Object.assign(new Error(needed === 'auditor' ? "The Organizer's penalty is waived by the Auditor." : 'Only the Organizer can waive this penalty.'), { status: 403 });
+    throw Object.assign(new Error(needed === 'treasurer' ? "The Organizer's penalty is waived by the Treasurer." : 'Only the Organizer can waive this penalty.'), { status: 403 });
   }
 
   const { data, error } = await supabase

@@ -13,7 +13,7 @@ const router = express.Router();
 router.get(
   '/groups/:groupId/reports/summary',
   requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const summary = await service.groupSummary(req.params.groupId);
@@ -28,7 +28,7 @@ router.get(
 router.get(
   '/groups/:groupId/reports/fund-summary',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const summary = await service.fundSummary(req.params.groupId);
@@ -41,7 +41,7 @@ router.get(
 router.get(
   '/groups/:groupId/reports/member-balances',
   requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const balances = await service.memberBalances(req.params.groupId);
@@ -55,7 +55,7 @@ router.get(
 router.get(
   '/groups/:groupId/reports/financial',
   requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const { from, to } = req.query;
@@ -72,7 +72,7 @@ router.get(
 router.get(
   '/groups/:groupId/reports/fund-totals',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       res.json({ totals: await service.fundTotals(req.params.groupId) });
@@ -89,7 +89,7 @@ router.get(
 router.get(
   '/groups/:groupId/reports/fund-ledger',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const ledger = await service.groupLedger({
@@ -106,7 +106,7 @@ router.get(
 router.get(
   '/groups/:groupId/reports/ledger',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const isMember = req.membership.role === 'member';
@@ -125,7 +125,7 @@ router.get(
 router.get(
   '/groups/:groupId/reports/my-balance',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const balance = await service.myBalance(req.membership.id);

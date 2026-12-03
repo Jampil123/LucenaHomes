@@ -20,7 +20,7 @@ import { useDirectMessages, useSendDirectMessage } from '@/features/chat/directM
 import { useMarkChatSeen, useChatReads, hasSeen } from '@/features/chat/chatSeen';
 import { SeenReceipt } from '@/components/chat/SeenReceipt';
 
-const ROLE_LABEL: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', auditor: 'Auditor', member: 'Member' };
+const ROLE_LABEL: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', member: 'Member' };
 
 export default function DirectMessage() {
   const { groupId, memberId } = useLocalSearchParams<{ groupId: string; memberId: string }>();

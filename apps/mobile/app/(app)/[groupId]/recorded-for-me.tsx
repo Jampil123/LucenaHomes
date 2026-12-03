@@ -24,8 +24,8 @@ function day(iso: string) {
 
 /**
  * Cash an officer recorded on the member's behalf (walk-ins). The member is the
- * third check on these: if one's wrong, "This isn't right" raises a flag for
- * the Auditor. Opened from the walk-in notification.
+ * check on these: if one's wrong, "This isn't right" tells both officers.
+ * Opened from the walk-in notification.
  */
 export default function RecordedForMe() {
   const { groupId } = useLocalSearchParams<{ groupId: string }>();
@@ -57,7 +57,7 @@ export default function RecordedForMe() {
       return;
     }
     setReported((s) => new Set(s).add(r.key));
-    toast('Reported to the Auditor');
+    toast('Reported to the officers');
   }
 
   const loading = (contribs.loading || repayments.loading) && rows.length === 0;
@@ -67,7 +67,7 @@ export default function RecordedForMe() {
       <BandHeader title="Recorded for you" />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 40 }}>
         <Text variant="caption" color="secondary" style={{ lineHeight: 17, paddingHorizontal: 2 }}>
-          Cash an officer recorded on your behalf. If an amount or date is wrong, tell the Auditor.
+          Cash an officer recorded on your behalf. If an amount or date is wrong, tell the officers.
         </Text>
         <View style={[{ backgroundColor: semantic.card, borderRadius: 20, marginTop: 12, overflow: 'hidden' }, shadowToken.soft]}>
           {loading ? (
@@ -87,7 +87,7 @@ export default function RecordedForMe() {
               </View>
               <View style={{ flexDirection: 'row', justifyContent: 'flex-end' }}>
                 {reported.has(r.key) ? (
-                  <Text variant="caption" color="secondary" style={{ fontFamily: 'Poppins_600SemiBold' }}>Reported to the Auditor</Text>
+                  <Text variant="caption" color="secondary" style={{ fontFamily: 'Poppins_600SemiBold' }}>Reported to the officers</Text>
                 ) : (
                   <Pressable onPress={() => setTarget(r)} hitSlop={6} style={{ flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: intent.danger.soft, borderRadius: 9, paddingVertical: 6, paddingHorizontal: 11 }}>
                     <Flag size={12} color={intent.danger.text} />

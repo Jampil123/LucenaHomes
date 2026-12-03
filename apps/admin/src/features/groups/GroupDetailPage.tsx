@@ -11,7 +11,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  ArrowLeft, Ban, RotateCcw, Lock, Users, Wallet, Landmark, PiggyBank, Crown, ShieldCheck, Calculator,
+  ArrowLeft, Ban, RotateCcw, Lock, Users, Wallet, Landmark, PiggyBank, Crown, Calculator,
   Activity, MessageSquareWarning, CalendarClock,
 } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -26,7 +26,7 @@ type Summary = {
   fund_balance: string;
   last_activity_at: string | null;
 };
-type Officer = { membership_id: string; role: 'owner' | 'treasurer' | 'auditor'; full_name: string | null; phone: string | null; email: string | null; since: string | null };
+type Officer = { membership_id: string; role: 'owner' | 'treasurer'; full_name: string | null; phone: string | null; email: string | null; since: string | null };
 type Cycle = {
   id: string; name: string; status: 'draft' | 'active' | 'closed';
   contribution_amount: string; frequency: string; contribution_due_day: number | null;
@@ -51,7 +51,6 @@ type Detail = {
 const ROLE_META: Record<Officer['role'], { label: string; icon: typeof Crown }> = {
   owner: { label: 'Organizer', icon: Crown },
   treasurer: { label: 'Treasurer', icon: Calculator },
-  auditor: { label: 'Auditor', icon: ShieldCheck },
 };
 
 // Documented policy-violation reasons; the administrator can still edit them.

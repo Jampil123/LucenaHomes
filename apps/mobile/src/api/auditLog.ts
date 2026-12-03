@@ -1,10 +1,10 @@
 /**
  * api/auditLog.ts
  * ----------------------------------------------------------------------------
- * The Auditor's audit trail (migration 0047 wired this up for real — see the
+ * The group's audit trail (migration 0047 wired this up for real — see the
  * comment on that migration and lib/auditLog.js server-side). One row per
  * governance/money decision: who, what role they held at the time, the
- * before/after state, and when. Auditor + Owner only.
+ * before/after state, and when. Organizer + Treasurer only.
  */
 import { api } from './client';
 
@@ -36,12 +36,12 @@ export interface AuditSubject {
   loan_ref: string | null;
   /** Reversal requests: the reversing posting, once finalized. */
   reversing_entry_ref: string | null;
-  /** Flags / findings: "FL-07", "AF-03". */
+  /** Reserved for other numbered records. */
   ref: string | null;
 }
 
 /** Audit trail filter chips — groups of actions (see KINDS in auditlog.service.js). */
-export type AuditKind = 'recorded' | 'verifications' | 'flags' | 'reversals';
+export type AuditKind = 'recorded' | 'decisions' | 'disputes' | 'reversals';
 
 export interface AuditLogFilters extends Record<string, string | number | undefined> {
   category?: AuditCategory | 'all';
@@ -52,7 +52,7 @@ export interface AuditLogFilters extends Record<string, string | number | undefi
   limit?: number;
 }
 
-/** GET — the group's audit trail (Auditor/Owner only). */
+/** GET — the group's audit trail (officers only). */
 export async function listAuditLog(groupId: string, filters: AuditLogFilters = {}) {
   const res = await api.get<{ entries: AuditLogEntry[] }>(`/api/groups/${groupId}/audit-log`, filters);
   return res.entries;
@@ -63,37 +63,8 @@ export function exportAuditLog(groupId: string, range: { from?: string; to?: str
   return api.get<{ entries: AuditLogEntry[]; truncated: boolean }>(`/api/groups/${groupId}/audit-log/export`, range);
 }
 
-/** What a posting "is" for flag/ask-proof — matches audit_log.entity_type for the real modules that carry proof. */
+/** Records that carry a payment proof — matches audit_log.entity_type. */
 export type ProofEntityType = 'contribution' | 'expense' | 'loan_payment';
 
-/** Anything the Auditor can flag: proof-carrying postings, plus loans (application or release) and reversal requests. */
-export type FlaggableEntityType = ProofEntityType | 'loan' | 'loan_disbursement' | 'reversal_request';
-
-export interface FlagPostingInput {
-  entity_type: FlaggableEntityType;
-  entity_id: string;
-  /** Short headline, e.g. "Amount doesn't match proof" — becomes the flag's title. */
-  reason?: string;
-  /** Optional detail explaining the concern — goes to the Owner. */
-  note?: string;
-  /** Short human-readable description (e.g. "Contribution · Ana Reyes · ₱4,500") for the Owner's notification. */
-  label?: string;
-}
-
-/** POST — Auditor flags a posting as a concern for the Owner. Does not touch the ledger. */
-export function flagPosting(groupId: string, input: FlagPostingInput) {
-  return api.post<{ message: string }>(`/api/groups/${groupId}/audit-log/flag`, input);
-}
-
-export interface AskForProofInput {
-  entity_type: ProofEntityType;
-  entity_id: string;
-  /** member id of whoever recorded the posting — who gets notified. */
-  recorded_by: string;
-  label?: string;
-}
-
-/** POST — Auditor asks the recorder of a proof-less posting to supply one. */
-export function askForProof(groupId: string, input: AskForProofInput) {
-  return api.post<{ message: string }>(`/api/groups/${groupId}/audit-log/ask-proof`, input);
-}
+/** The kinds of record a ledger entry can point back to. */
+export type RecordEntityType = ProofEntityType | 'loan' | 'loan_disbursement' | 'reversal_request';

@@ -1,26 +1,22 @@
 import { useMemo, useState } from 'react';
 import { View, ScrollView, Pressable, ActivityIndicator, Image, Modal } from 'react-native';
-import { Alert } from '@/lib/alert';
-import { toast } from '@/components/ui/Toast';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeInLeft, FadeInRight } from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { X, Receipt, FileText } from 'lucide-react-native';
+import { X, Receipt, FileText, ChevronRight } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { Avatar } from '@/components/ui/Avatar';
 import { PillFilters } from '@/components/shared/PillFilters';
-import { ReasonPrompt } from '@/components/ui/ReasonPrompt';
 import { BandHeader } from '@/components/shared/DashboardBand';
 import { semantic, intent, shadowToken } from '@/theme/colors';
 import { formatPeso } from '@/lib/money';
-import { useAuth } from '@/context/AuthContext';
 import { headLabel, type Loan, type LoanPayment } from '@/api/lending';
-import { useLoans, useRepayments, useConfirmRepaymentReceipt, useRejectRepayment } from '@/features/lending/lending.hooks';
-import { remainingInterest } from '@/features/lending/remainingInterest';
-import { loanSchedule, loanPenaltyOwed, paymentLabel, monthKeyOf, dateOfMonthKey, type Installment } from '@/features/lending/loanSchedule';
+import { useLoans, useRepayments } from '@/features/lending/lending.hooks';
+import { loanSchedule, paymentLabel, monthKeyOf, dateOfMonthKey, type Installment } from '@/features/lending/loanSchedule';
+import { compareToProof, matchLabel } from '@/features/signoff/proofMatch';
 import { PeriodSwitcher } from '@/features/contributions/PeriodSwitcher';
 
-type Tab = 'pending' | 'record' | 'awaiting' | 'returned';
+type Tab = 'received' | 'record' | 'returned';
 
 function loanName(l: Loan): string {
   const name = l.membership?.members?.full_name ?? 'Member';
@@ -91,38 +87,23 @@ function LoanMonthRow({ loan: l, inst, tag, onPress }: { loan: Loan; inst: Insta
   );
 }
 
+// Repayments post the moment they're submitted (migration 0082). This is the
+// Treasurer's check afterwards, and where cash repayments are recorded.
 export default function RecordRepayment() {
   const { groupId } = useLocalSearchParams<{ groupId: string }>();
   const router = useRouter();
-  const { member } = useAuth();
-  const [tab, setTab] = useState<Tab>('pending');
+  const [tab, setTab] = useState<Tab>('received');
 
   const loans = useLoans(groupId!, {});
   const repayments = useRepayments(groupId!);
-  const confirmAction = useConfirmRepaymentReceipt(groupId!);
-  const rejectAction = useRejectRepayment(groupId!);
   const allLoans = loans.data ?? [];
   const activeLoans = allLoans.filter((l) => l.status === 'active' || l.status === 'approved');
   const settledLoans = allLoans.filter((l) => l.status === 'paid');
-  const loansById = useMemo(() => new Map(allLoans.map((l) => [l.id, l])), [allLoans]);
 
   const rows = repayments.data ?? [];
-  // Split purely on "did I record this," not is_walk_in — a Treasurer's own
-  // GENUINE self-submission (is_walk_in: false, since they really are the
-  // borrower) used to only get excluded from "Pending" when it was a
-  // walk-in they recorded for someone else, so their own repayment claim
-  // sat in their own Pending queue with no way for them to confirm it.
-  // Since the two-step flow (migration 0075): confirming here only moves a
-  // repayment to "Pending verification"; the Auditor's verification posts it.
-  // Repayments on my own loan are confirmed by the Organizer, not me.
-  const pendingRows = rows.filter((p) => p.status === 'submitted' && p.recorded_by !== member?.id && p.loans?.membership?.member_id !== member?.id);
-  const awaitingRows = rows.filter((p) => p.status === 'confirmed' || (p.status === 'submitted' && (p.recorded_by === member?.id || p.loans?.membership?.member_id === member?.id)));
-  const returnedRows = rows.filter((p) => p.status === 'rejected' && p.recorded_by === member?.id);
-
-  // Per-loan status tag for the "Record new" list — is there already a claim
-  // in flight for this loan, and whose court is it in?
-  const pendingByLoan = useMemo(() => new Map(pendingRows.map((p) => [p.loans?.id, p])), [pendingRows]);
-  const awaitingByLoan = useMemo(() => new Map(awaitingRows.map((p) => [p.loans?.id, p])), [awaitingRows]);
+  // Received: posted repayments, newest first. Returned: reversed after posting.
+  const receivedRows = rows.filter((p) => p.status === 'paid' && p.external_reference !== 'Withdrawal settlement');
+  const returnedRows = rows.filter((p) => p.status === 'rejected');
 
   const totalOutstanding = activeLoans.reduce((s, l) => s + Number(l.outstanding_balance), 0);
   const totalInterestEarned = rows.filter((p) => p.status === 'paid').reduce((s, p) => s + Number(p.interest_portion || 0), 0);
@@ -178,20 +159,10 @@ export default function RecordRepayment() {
     router.push({ pathname: '/(app)/[groupId]/loans/record' as any, params: { groupId, loanId: l.id } });
   }
 
-  async function onConfirm(p: LoanPayment) {
-    const ok = await confirmAction.run(p.id);
-    if (ok !== undefined) { repayments.refetch(); toast('Confirmed — waiting for the Auditor’s verification'); }
-    else if (confirmAction.error) Alert.alert('Could not confirm', confirmAction.error.message);
-  }
-
-  const [rejectTarget, setRejectTarget] = useState<LoanPayment | null>(null);
-  async function onRejectConfirm(reason: string) {
-    if (!rejectTarget) return;
-    const id = rejectTarget.id;
-    setRejectTarget(null);
-    const ok = await rejectAction.run(id, reason || undefined);
-    if (ok !== undefined) { repayments.refetch(); toast('Returned to the borrower'); }
-    else if (rejectAction.error) Alert.alert('Could not return', rejectAction.error.message);
+  // The posted entry, with its proof and the "Request correction" action.
+  function openEntry(p: LoanPayment) {
+    if (!p.ledger_entry_id) return;
+    router.push({ pathname: '/(app)/[groupId]/ledger/[entryId]' as any, params: { groupId, entryId: p.ledger_entry_id } });
   }
 
   const [viewProof, setViewProof] = useState<LoanPayment | null>(null);
@@ -232,97 +203,58 @@ export default function RecordRepayment() {
 
         <PillFilters<Tab>
           options={[
-            { key: 'pending', label: 'Pending', count: pendingRows.length },
+            { key: 'received', label: 'Received', count: receivedRows.length },
             { key: 'record', label: 'Record new' },
-            { key: 'awaiting', label: 'Awaiting', count: awaitingRows.length },
             { key: 'returned', label: 'Returned', count: returnedRows.length, hot: returnedRows.length > 0 },
           ]}
           value={tab}
           onChange={setTab}
         />
 
-        {/* ================= PENDING ================= */}
-        {tab === 'pending' && (
+        {/* ================= RECEIVED ================= */}
+        {tab === 'received' && (
           repayments.loading ? <ActivityIndicator color={semantic.brand} style={{ marginTop: 20 }} /> :
-          pendingRows.length === 0 ? (
+          receivedRows.length === 0 ? (
             <View style={{ alignItems: 'center', paddingVertical: 40, gap: 6 }}>
-              <Text variant="h3" style={{ fontSize: 16 }}>All confirmed</Text>
-              <Text variant="body" color="secondary">No repayment claims waiting.</Text>
+              <Text variant="h3" style={{ fontSize: 16 }}>Nothing received yet</Text>
+              <Text variant="body" color="secondary">Repayments show here as soon as borrowers send them.</Text>
             </View>
           ) : (
             <View style={{ gap: 12, marginTop: 16 }}>
-              {pendingRows.map((p) => {
-                const loan = p.loans?.id ? loansById.get(p.loans.id) : undefined;
-                const outstanding = Number(loan?.outstanding_balance ?? 0);
-                const rate = Number(loan?.interest_rate ?? 0);
-                const amt = Number(p.amount);
-                // Flat rate, split like one monthly installment — same rule as confirm_loan_repayment (migration 0063).
-                const loanAmount = Number(loan?.approved_principal ?? loan?.principal ?? 0);
-                const monthInterest = Math.round(loanAmount * rate * 100) / 100;
-                const monthly = loan?.term_months ? loanAmount / loan.term_months + monthInterest : 0;
-                const interestLeft = loan ? remainingInterest(loan, (repayments.data ?? []).filter((r) => r.loan_id === loan.id)) : 0;
-                // Late penalty is taken first (migration 0077).
-                const penalty = loan ? Math.min(loanPenaltyOwed(loan, repayments.data ?? []), amt) : 0;
-                const rest = amt - penalty;
-                const interest = monthly > 0 && rest > 0 ? Math.min(Math.round((rest * monthInterest / monthly) * 100) / 100, interestLeft, rest) : 0;
-                const principal = Math.max(Math.min(rest - interest, outstanding), 0);
-                const balanceAfter = Math.max(outstanding - principal, 0);
-                const settles = balanceAfter <= 0.01;
+              <Text variant="caption" color="secondary" style={{ paddingHorizontal: 2 }}>
+                These are already posted. Check each one arrived — if it didn&apos;t, open it and request a correction.
+              </Text>
+              {receivedRows.map((p) => {
+                const proof = p.proof_signed_url
+                  ? matchLabel(compareToProof({ amount: p.amount, reference: p.external_reference, recordedAt: p.created_at, payer: repaymentName(p) }, p.proof_reading, true))
+                  : null;
+                const penalty = Number(p.penalty_portion ?? 0);
                 return (
-                  <View key={p.id} style={[{ backgroundColor: semantic.card, borderRadius: 18, overflow: 'hidden' }, shadowToken.soft, settles ? { borderLeftWidth: 4, borderLeftColor: intent.success.base } : undefined]}>
-                    {settles ? (
-                      <View style={{ backgroundColor: intent.success.soft, padding: 12, paddingBottom: 10 }}>
-                        <Text variant="label" style={{ fontSize: 12, color: intent.success.text }}>This settles the loan</Text>
-                        <Text variant="caption" color="secondary" style={{ marginTop: 2, lineHeight: 15 }}>After this payment {repaymentName(p)} owes nothing — the loan closes and they become eligible to borrow again.</Text>
-                      </View>
-                    ) : null}
-                    <View style={{ flexDirection: 'row', gap: 12, padding: 14, paddingBottom: 0 }}>
+                  <Pressable key={p.id} onPress={() => openEntry(p)} style={[{ backgroundColor: semantic.card, borderRadius: 18, overflow: 'hidden' }, shadowToken.soft]}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, paddingBottom: 0 }}>
                       <Avatar name={repaymentName(p)} uri={p.loans?.membership?.members?.avatar_url} size={44} />
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={{ fontSize: 14, fontFamily: 'Poppins_500Medium', color: semantic.textPrimary }} numberOfLines={2}>{repaymentName(p)}</Text>
                         <Text style={{ fontSize: 16, fontFamily: 'Poppins_700Bold', color: semantic.dashCard, marginTop: 2 }}>{formatPeso(p.amount)}</Text>
-                        <Text variant="caption" color="secondary" style={{ marginTop: 1 }}>Submitted {timeAgo(p.created_at)}</Text>
+                        <Text variant="caption" color="secondary" style={{ marginTop: 1 }}>
+                          Posted {timeAgo(p.created_at)}{p.is_walk_in ? ` · recorded by ${p.recorder?.full_name ?? 'an officer'}` : ''}
+                        </Text>
                       </View>
+                      <ChevronRight size={18} color={semantic.textMuted} />
                     </View>
-
-                    {loan ? (
-                      <View style={{ margin: 14, marginBottom: 0, backgroundColor: semantic.surfaceAlt, borderRadius: 12, padding: 12 }}>
-                        <Text variant="overline" color="muted" style={{ marginBottom: 6 }}>How this will be applied</Text>
-                        {penalty > 0 ? (
-                          <View style={{ flexDirection: 'row', paddingVertical: 2 }}>
-                            <Text variant="caption" color="secondary">Late penalty</Text>
-                            <Text style={{ marginLeft: 'auto', fontFamily: 'Poppins_700Bold', fontSize: 12.5, color: intent.danger.text }}>{formatPeso(penalty)}</Text>
-                          </View>
-                        ) : null}
-                        <View style={{ flexDirection: 'row', paddingVertical: 2 }}>
-                          <Text variant="caption" color="secondary">Interest</Text>
-                          <Text style={{ marginLeft: 'auto', fontFamily: 'Poppins_700Bold', fontSize: 12.5, color: intent.warning.text }}>{formatPeso(interest)}</Text>
-                        </View>
-                        <View style={{ flexDirection: 'row', paddingVertical: 2 }}>
-                          <Text variant="caption" color="secondary">Principal</Text>
-                          <Text style={{ marginLeft: 'auto', fontFamily: 'Poppins_700Bold', fontSize: 12.5, color: semantic.brandDark }}>{formatPeso(principal)}</Text>
-                        </View>
-                        <View style={{ flexDirection: 'row', paddingVertical: 4, marginTop: 4, borderTopWidth: 1, borderColor: semantic.border }}>
-                          <Text variant="label" style={{ fontSize: 12.5 }}>Balance after</Text>
-                          <Text style={{ marginLeft: 'auto', fontFamily: 'Poppins_700Bold', fontSize: 14, color: settles ? intent.success.text : semantic.dashCard }}>{settles ? `${formatPeso(0)} · settled` : formatPeso(balanceAfter)}</Text>
-                        </View>
-                      </View>
-                    ) : null}
-
-                    <View style={{ flexDirection: 'row', gap: 8, padding: 14 }}>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, padding: 14, alignItems: 'center' }}>
+                      {penalty > 0 ? <Tag label={`Penalty ${formatPeso(penalty)}`} tone="late" /> : null}
+                      <Tag label={`Interest ${formatPeso(p.interest_portion)}`} tone="settle" />
+                      <Tag label={`Principal ${formatPeso(p.principal_portion)}`} tone="posted" />
+                      {!p.proof_signed_url && !p.is_walk_in ? <Tag label="No proof attached" tone="late" /> : null}
+                      {proof && proof.tone === 'bad' ? <Tag label={`Proof: ${proof.text}`} tone="late" /> : null}
                       {p.proof_signed_url ? (
-                        <Pressable onPress={() => setViewProof(p)} style={{ backgroundColor: semantic.surfaceAlt, borderRadius: 11, paddingVertical: 11, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' }}>
-                          <FileText size={16} color={semantic.brandDark} />
+                        <Pressable onPress={() => setViewProof(p)} hitSlop={6} style={{ marginLeft: 'auto', backgroundColor: semantic.surfaceAlt, borderRadius: 9, padding: 7 }}>
+                          <FileText size={15} color={semantic.brandDark} />
                         </Pressable>
                       ) : null}
-                      <Pressable onPress={() => setRejectTarget(p)} disabled={rejectAction.loading} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 11, borderRadius: 11, borderWidth: 1.5, borderColor: semantic.borderStrong }}>
-                        <Text variant="label" style={{ fontSize: 13, color: semantic.textSecondary }}>Return</Text>
-                      </Pressable>
-                      <Pressable onPress={() => onConfirm(p)} disabled={confirmAction.loading} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 11, borderRadius: 11, backgroundColor: settles ? intent.success.base : semantic.brandDark }}>
-                        <Text variant="label" style={{ fontSize: 13, color: '#fff' }}>{settles ? 'Record & settle' : 'Record'}</Text>
-                      </Pressable>
                     </View>
-                  </View>
+                  </Pressable>
                 );
               })}
             </View>
@@ -358,9 +290,7 @@ export default function RecordRepayment() {
                         <LoanMonthRow
                           key={l.id} loan={l} inst={inst} onPress={() => goToRecordScreen(l)}
                           tag={
-                            pendingByLoan.get(l.id) ? <Tag label="Awaiting your review" tone="review" />
-                            : awaitingByLoan.get(l.id) ? <Tag label={awaitingByLoan.get(l.id)!.status === 'confirmed' ? 'Pending verification' : 'Awaiting the Organizer'} tone="settle" />
-                            : overdue ? <Tag label="Overdue" tone="late" />
+                            overdue ? <Tag label="Overdue" tone="late" />
                             : inst.kind === 'late' ? <Tag label="Late" tone="late" />
                             : inst.kind === 'upcoming' ? <Tag label="Advance" tone="settle" />
                             : <Tag label="Due" tone="settle" />
@@ -378,7 +308,7 @@ export default function RecordRepayment() {
                       {handledRows.map(({ loan: l, inst }) => (
                         <LoanMonthRow
                           key={l.id} loan={l} inst={inst} onPress={() => goToRecordScreen(l)}
-                          tag={inst.kind === 'review' ? <Tag label="Awaiting review" tone="review" /> : <Tag label={isFutureMonth ? 'Paid in advance' : 'Posted'} tone="posted" />}
+                          tag={<Tag label={isFutureMonth ? 'Paid in advance' : 'Posted'} tone="posted" />}
                         />
                       ))}
                     </View>
@@ -417,36 +347,6 @@ export default function RecordRepayment() {
           </View>
         )}
 
-        {/* ================= AWAITING CONFIRMATION ================= */}
-        {tab === 'awaiting' && (
-          <View style={{ marginTop: 16 }}>
-            {repayments.loading ? <ActivityIndicator color={semantic.brand} style={{ marginTop: 20 }} /> :
-            awaitingRows.length === 0 ? (
-              <View style={{ alignItems: 'center', paddingVertical: 40, gap: 6 }}>
-                <Text variant="h3" style={{ fontSize: 16 }}>Nothing waiting</Text>
-                <Text variant="body" color="secondary">Walk-ins you record show up here until another officer confirms them.</Text>
-              </View>
-            ) : (
-              <View style={{ backgroundColor: intent.info.soft, borderRadius: 16, overflow: 'hidden' }}>
-                {awaitingRows.map((p, i) => (
-                  <View key={p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 13, borderBottomWidth: i < awaitingRows.length - 1 ? 1 : 0, borderColor: 'rgba(44,110,155,0.13)' }}>
-                    <View style={{ width: 28, height: 28, borderRadius: 9, backgroundColor: 'rgba(44,110,155,0.14)', alignItems: 'center', justifyContent: 'center' }}>
-                      <Text style={{ fontSize: 13, color: intent.info.text }}>₱</Text>
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={{ fontSize: 13, fontFamily: 'Poppins_500Medium', color: intent.info.text }} numberOfLines={2}>{repaymentName(p)}</Text>
-                      <Text style={{ fontSize: 13, fontFamily: 'Poppins_700Bold', color: intent.info.text, marginTop: 1 }}>{formatPeso(p.amount)}</Text>
-                      <Text variant="caption" style={{ marginTop: 1, color: intent.info.text, opacity: 0.75 }}>
-                        {p.status === 'confirmed' ? `Waiting for verification · ${timeAgo(p.confirmed_at ?? p.created_at)}` : `Waiting for the Organizer · ${timeAgo(p.created_at)}`}
-                      </Text>
-                    </View>
-                  </View>
-                ))}
-              </View>
-            )}
-          </View>
-        )}
-
         {/* ================= RETURNED ================= */}
         {tab === 'returned' && (
           <View style={{ marginTop: 16 }}>
@@ -454,7 +354,7 @@ export default function RecordRepayment() {
             returnedRows.length === 0 ? (
               <View style={{ alignItems: 'center', paddingVertical: 40, gap: 6 }}>
                 <Text variant="h3" style={{ fontSize: 16 }}>Nothing returned</Text>
-                <Text variant="body" color="secondary">Anything you recorded that gets sent back shows up here.</Text>
+                <Text variant="body" color="secondary">Repayments reversed after posting show up here.</Text>
               </View>
             ) : (
               <View style={{ gap: 10 }}>
@@ -472,14 +372,14 @@ export default function RecordRepayment() {
                         <Text style={{ fontSize: 13.5, fontFamily: 'Poppins_500Medium', color: semantic.textPrimary }} numberOfLines={2}>{repaymentName(p)}</Text>
                         <Text style={{ fontSize: 13, fontFamily: 'Poppins_700Bold', color: semantic.textMuted, marginTop: 1 }}>{formatPeso(p.amount)}</Text>
                         <Text variant="caption" color="secondary" style={{ marginTop: 1 }}>
-                          {p.is_walk_in ? 'Fix it and record it again from Record new' : 'Waiting on the member to resubmit'}
+                          {p.is_walk_in ? 'Record it again from Record new once it’s right' : 'Waiting on the borrower to pay again'}
                         </Text>
                       </View>
                     </View>
                   </View>
                 ))}
                 <Text variant="caption" color="muted" style={{ lineHeight: 16, paddingHorizontal: 2 }}>
-                  Nothing was posted, so there&apos;s nothing to reverse — just correct it and send it through again.
+                  The original entry and its reversal both stay in the ledger.
                 </Text>
               </View>
             )}
@@ -509,16 +409,6 @@ export default function RecordRepayment() {
         </Pressable>
       </Modal>
 
-      <ReasonPrompt
-        visible={!!rejectTarget}
-        title={rejectTarget ? `Return ${repaymentName(rejectTarget)}'s repayment?` : 'Return repayment'}
-        placeholder="What needs to be fixed? (visible to the member)"
-        confirmLabel="Return"
-        destructive
-        required
-        onCancel={() => setRejectTarget(null)}
-        onConfirm={onRejectConfirm}
-      />
     </SafeAreaView>
   );
 }

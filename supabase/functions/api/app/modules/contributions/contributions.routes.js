@@ -9,7 +9,6 @@ import { checkLatePenaltiesIfDue, splitPenaltyShare, coverPenalties, settlePenal
 import { logAudit } from '../../lib/auditLog.js';
 import { notify } from '../../lib/notifications.js';
 import officers from '../../lib/officers.js';
-import flags from '../flags/flags.service.js';
 import { readProofInBackground, readAndSaveProof } from '../../lib/proofReading.js';
 const router = express.Router();
 
@@ -17,36 +16,28 @@ function pesoText(n) {
   return `₱${Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-// Submit a contribution. Nothing posts here — every contribution goes
-// confirm (fund holder) → verify (independent check) before the ledger
-// (migration 0075). A walk-in recorded by the person who'd confirm it is
-// confirmed on recording and waits only for verification. Members record only their
-// own (no membership_id in the body — that's how this tells the two flows
-// apart). Officers using the "Record new" flow explicitly pass
-// membership_id — for a walk-in member (TC-018) OR for their own membership —
-// and either way it's tagged is_walk_in so the app can show it in "Awaiting
-// Auditor" instead of mixing it into members' own submitted proofs.
+// Submit a contribution — it posts to the ledger right away (migration 0082):
+// nobody confirms or verifies money in. Members record only their own (no
+// membership_id in the body — that's how this tells the two flows apart).
+// Officers using the "Record new" flow pass membership_id — for a member
+// paying cash in person (TC-018) or for their own membership — and it's
+// tagged is_walk_in so the member sees it under "Recorded for me".
 router.post('/groups/:groupId/contributions',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const { cycle_id, amount, payment_method, proof_url, external_reference, membership_id } = req.body;
       if (!cycle_id || amount == null) {
         return res.status(400).json({ error: 'cycle_id and amount are required' });
       }
-      // Both are needed: the Treasurer confirms receipt, the Auditor verifies and posts.
-      const [treasurers, auditors] = await Promise.all([
-        officers.holdersOf(req.params.groupId, 'treasurer'),
-        officers.holdersOf(req.params.groupId, 'auditor'),
-      ]);
-      const missing = [!treasurers.length && 'Treasurer', !auditors.length && 'Auditor'].filter(Boolean);
-      if (missing.length) {
-        return res.status(409).json({ error: `This group has no ${missing.join(' or ')} yet. Contributions open once the Organizer appoints one.` });
+      // Someone has to receive the money: the group needs a Treasurer.
+      if (!(await officers.holdersOf(req.params.groupId, 'treasurer')).length) {
+        return res.status(409).json({ error: 'This group has no Treasurer yet. Contributions open once the Organizer appoints one.' });
       }
 
       let targetMembershipId = req.membership.id;
-      const isOfficer = ['treasurer', 'auditor', 'owner'].includes(req.membership.role);
+      const isOfficer = officers.OFFICER_ROLES.includes(req.membership.role);
       // membership_id is only ever sent by the officer's "Record new" UI
       // (the member's own contribute screen never sends it) — so its mere
       // presence means an officer explicitly recorded this, regardless of
@@ -134,44 +125,55 @@ router.post('/groups/:groupId/contributions',
         penaltyApplied: split.penaltyShare,
         paymentMethod: payment_method,
         proofUrl: proof_url,
-        // A walk-in with no slip photo gets a generated cash receipt number the Auditor can check against.
+        // A walk-in with no slip photo gets a generated cash receipt number the member can check against.
         externalReference: external_reference || (isWalkIn && !proof_url ? `CASH-${Date.now().toString(36).toUpperCase()}` : undefined),
         recordedBy: req.member.id,
         isWalkIn,
       });
+      // Nothing to confirm or verify: the payment posts now (0082). If posting
+      // fails, the claim is discarded so nothing is left half-recorded.
+      await coverPenalties({ penaltyIds: split.penaltyIds, contributionId: contribution.id });
+      try {
+        await service.postContribution({ contributionId: contribution.id, actorId: req.member.id });
+      } catch (err) {
+        await service.discardContribution(contribution.id);
+        throw Object.assign(new Error(err.message), { status: 409 });
+      }
       await logAudit({
         groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
         action: 'recorded', entityType: 'contribution', entityId: contribution.id,
-        before: null, after: { status: 'submitted', amount: contribution.amount, walk_in: isWalkIn },
+        before: null, after: { status: 'approved', amount: contribution.amount, walk_in: isWalkIn },
       });
-      if (contribution.proof_url) readProofInBackground('contributions', contribution.id);
-
-      let saved = contribution;
-      if (isWalkIn && targetMembershipId !== req.membership.id) {
-        saved = await service.recordWalkIn({ contributionId: contribution.id, recorderId: req.member.id });
-        if (saved.status === 'confirmed') {
+      if (Number(contribution.penalty_applied) > 0) {
+        const settled = await settlePenaltiesFor({ contributionId: contribution.id, approverId: req.member.id });
+        for (const p of settled) {
           await logAudit({
             groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-            action: 'confirmed', entityType: 'contribution', entityId: contribution.id,
-            before: { status: 'submitted' }, after: { status: 'confirmed', amount: contribution.amount, walk_in: true },
-          });
-        }
-        // The member is the third check on a walk-in: they hear about it and can say it's wrong.
-        const target = await service.getActiveMembership(targetMembershipId);
-        if (target) {
-          await notify({
-            memberId: target.member_id,
-            groupId: req.params.groupId,
-            type: 'contribution.walk_in_recorded',
-            title: 'Cash contribution recorded',
-            message: `${req.member.full_name ?? 'An officer'} recorded ₱${Number(contribution.amount).toLocaleString('en-PH', { minimumFractionDigits: 2 })} cash from you on ${new Date().toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}. Tap if this isn't right.`,
+            action: 'paid', entityType: 'penalty', entityId: p.id,
+            before: { status: 'pending' }, after: { status: 'paid', amount: p.amount, contribution_id: contribution.id },
           });
         }
       }
-      await nudgeNextStep({ groupId: req.params.groupId, contribution: saved });
-      if (isWalkIn && targetMembershipId !== req.membership.id) return res.status(201).json({ contribution: saved });
-      await coverPenalties({ penaltyIds: split.penaltyIds, contributionId: contribution.id });
-      res.status(201).json({ contribution: saved });
+      if (contribution.proof_url) readProofInBackground('contributions', contribution.id);
+
+      const payer = await service.getActiveMembership(targetMembershipId);
+      if (isWalkIn && targetMembershipId !== req.membership.id && payer) {
+        // The member is the check on cash recorded for them: they hear about it and can say it's wrong.
+        await notify({
+          memberId: payer.member_id,
+          groupId: req.params.groupId,
+          type: 'contribution.walk_in_recorded',
+          title: 'Cash contribution recorded',
+          message: `${req.member.full_name ?? 'An officer'} recorded ${pesoText(contribution.amount)} cash from you on ${new Date().toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}. Tap if this isn't right.`,
+        });
+      }
+      // The Treasurer keeps an eye on what came in, and asks for a correction if it never arrived.
+      await officers.notifyRole({
+        groupId: req.params.groupId, role: 'treasurer', skip: [payer?.member_id, req.member.id].filter(Boolean),
+        type: 'contribution.received', title: 'Payment received',
+        message: `${pesoText(contribution.amount)} contribution posted. Check it arrived.`,
+      });
+      res.status(201).json({ contribution: await service.getContribution(contribution.id) });
     } catch (err) { next(err); }
   }
 );
@@ -179,7 +181,7 @@ router.post('/groups/:groupId/contributions',
 // List contributions (members see own; officers see all)
 router.get('/groups/:groupId/contributions',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       // Officers viewing the list is the trigger for lazy late-penalty
@@ -214,7 +216,7 @@ router.get('/groups/:groupId/contributions',
 // flag shown in the submit form.
 router.get('/groups/:groupId/contributions/check-reference',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const ref = req.query.ref;
@@ -231,7 +233,7 @@ router.get('/groups/:groupId/contributions/check-reference',
 // proofs were read automatically, or to retry an unreadable one.
 router.post('/groups/:groupId/contributions/:id/read-proof',
   requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const contribution = await service.getContribution(req.params.id);
@@ -244,109 +246,11 @@ router.post('/groups/:groupId/contributions/:id/read-proof',
   }
 );
 
-// Whoever's step it is now hears about it.
-async function nudgeNextStep({ groupId, contribution }) {
-  const payer = await service.getActiveMembership(contribution.membership_id);
-  if (!payer) return;
-  const payerRole = await officers.roleOf(groupId, payer.member_id);
-  const skip = [payer.member_id, contribution.recorded_by, contribution.confirmed_by].filter(Boolean);
-  if (contribution.status === 'submitted') {
-    await officers.notifyRole({ groupId, role: officers.confirmRole(payerRole), skip, type: 'contribution.to_confirm', title: 'Contribution to confirm', message: 'A contribution is waiting for you to confirm the money arrived.' });
-  } else if (contribution.status === 'confirmed') {
-    const recorderRole = contribution.recorded_by ? await officers.roleOf(groupId, contribution.recorded_by) : null;
-    await officers.notifyRole({ groupId, role: await officers.verifyRole(groupId, payerRole, recorderRole), skip, type: 'contribution.to_verify', title: 'Contribution to verify', message: 'A confirmed contribution is waiting for your verification.' });
-  }
-}
-
-// The payer hears about each step on their own money.
-async function notifyPayer({ groupId, contribution, type, title, message }) {
-  const payer = await service.getActiveMembership(contribution.membership_id);
-  if (payer) await notify({ memberId: payer.member_id, groupId, type, title, message });
-}
-
-const peso = (n) => `₱${Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
-
-const STEP_ERRORS =['must be confirmed by', 'must be verified by', 'cannot confirm', 'cannot verify', 'cannot also verify', 'You cannot'];
-
-async function confirmStep(req, res, contribution) {
-  const saved = await service.confirmContribution({ contributionId: contribution.id, confirmerId: req.member.id });
-  await logAudit({
-    groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-    action: 'confirmed', entityType: 'contribution', entityId: contribution.id,
-    before: { status: contribution.status }, after: { status: 'confirmed', amount: contribution.amount, recorded_by: contribution.recorded_by },
-  });
-  await nudgeNextStep({ groupId: req.params.groupId, contribution: saved });
-  await notifyPayer({
-    groupId: req.params.groupId, contribution: saved, type: 'contribution.confirmed',
-    title: 'Payment received',
-    message: `Your ${peso(saved.amount)} contribution was received and is waiting for verification.`,
-  });
-  res.json({ message: 'Contribution confirmed — waiting for verification', contribution: saved });
-}
-
-async function verifyStep(req, res, contribution) {
-  const ledgerEntry = await service.verifyContribution({ contributionId: contribution.id, verifierId: req.member.id });
-  await logAudit({
-    groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-    action: 'verified', entityType: 'contribution', entityId: contribution.id,
-    before: { status: contribution.status }, after: { status: 'approved', amount: contribution.amount, recorded_by: contribution.recorded_by, confirmed_by: contribution.confirmed_by },
-  });
-  if (Number(contribution.penalty_applied) > 0) {
-    const settled = await settlePenaltiesFor({ contributionId: contribution.id, approverId: req.member.id });
-    for (const p of settled) {
-      await logAudit({
-        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-        action: 'paid', entityType: 'penalty', entityId: p.id,
-        before: { status: 'pending' }, after: { status: 'paid', amount: p.amount, contribution_id: contribution.id },
-      });
-    }
-  }
-  await notifyPayer({
-    groupId: req.params.groupId, contribution, type: 'contribution.verified',
-    title: 'Contribution verified',
-    message: `Your ${peso(contribution.amount)} contribution was verified and added to your balance.`,
-  });
-  res.json({ message: 'Contribution verified and posted', ledgerEntry });
-}
-
-function stepRoute(pick) {
-  return async (req, res, next) => {
-    try {
-      const contribution = await service.getContribution(req.params.id);
-      if (contribution.group_id !== req.params.groupId) {
-        return res.status(400).json({ error: 'Contribution does not belong to this group' });
-      }
-      const step = pick(contribution);
-      if (!step) return res.status(409).json({ error: 'Contribution is not waiting for this step' });
-      await step(req, res, contribution);
-    } catch (err) {
-      if (err.message && STEP_ERRORS.some((m) => err.message.includes(m))) {
-        return res.status(403).json({ error: err.message });
-      }
-      next(err);
-    }
-  };
-}
-
-const officerOnly = requireGroupRole(['treasurer', 'auditor', 'owner']);
-
-// Step 1 — confirm the money arrived (Treasurer; Organizer for the Treasurer's own).
-router.post('/groups/:groupId/contributions/:id/confirm', requireAuth, notSystemAdmin, officerOnly,
-  stepRoute((c) => (c.status === 'submitted' ? confirmStep : null)));
-
-// Step 2 — verify and post (Auditor; Organizer for the Auditor's own).
-router.post('/groups/:groupId/contributions/:id/verify', requireAuth, notSystemAdmin, officerOnly,
-  stepRoute((c) => (c.status === 'confirmed' ? verifyStep : null)));
-
-// Older clients: "approve" does whichever step is next.
-router.post('/groups/:groupId/contributions/:id/approve', requireAuth, notSystemAdmin, officerOnly,
-  stepRoute((c) => (c.status === 'submitted' ? confirmStep : c.status === 'confirmed' ? verifyStep : null)));
-
-// The member's "This isn't right" on a contribution recorded for them — raises
-// a flag the Auditor sees; blocks nothing.
+// The member's "This isn't right" on a contribution recorded for them — the
+// officers are told; a correction still goes through the reversal workflow.
 router.post('/groups/:groupId/contributions/:id/dispute',
   requireAuth, notSystemAdmin,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const contribution = await service.getContribution(req.params.id);
@@ -356,60 +260,20 @@ router.post('/groups/:groupId/contributions/:id/dispute',
       if (contribution.membership_id !== req.membership.id) {
         return res.status(403).json({ error: 'You can only dispute a contribution recorded for you' });
       }
-      if (await flags.hasOpenFlag({ entityId: contribution.id, raisedBy: req.member.id })) {
-        return res.status(409).json({ error: "You've already reported this one — the Auditor is looking into it" });
-      }
-      const flag = await flags.raiseFlag({
-        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-        entityType: 'contribution', entityId: contribution.id,
-        reason: "Member says this isn't right", note: req.body?.note?.trim() || null,
-        label: `${req.member.full_name ?? 'A member'}'s contribution`,
-      });
-      await officers.notifyRole({
-        groupId: req.params.groupId, role: 'auditor', skip: [req.member.id],
-        type: 'audit.flagged', title: 'A member disputed a contribution',
-        message: `${req.member.full_name ?? 'A member'} says a contribution recorded for them isn't right.`,
-      });
-      res.status(201).json({ message: 'Thanks — the Auditor will look into it', flag });
-    } catch (err) { next(err); }
-  }
-);
-
-// Reject a contribution, with a reason the member can see (TC-025). Only
-// whoever's step it is may send it back — the confirmer while 'submitted',
-// the verifier once 'confirmed' — under the same bars as taking the step.
-router.post('/groups/:groupId/contributions/:id/reject',
-  requireAuth, notSystemAdmin,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
-  async (req, res, next) => {
-    try {
-      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
-      if (!reason) return res.status(400).json({ error: 'Give a reason so the member knows what to fix' });
-      const contribution = await service.getContribution(req.params.id);
-      if (contribution.group_id !== req.params.groupId) {
-        return res.status(400).json({ error: 'Contribution does not belong to this group' });
-      }
-      if (contribution.status !== 'submitted' && contribution.status !== 'confirmed') {
-        return res.status(409).json({ error: 'Contribution is not waiting for confirmation or verification' });
-      }
-      const payer = await service.getActiveMembership(contribution.membership_id);
-      const payerRole = payer ? await officers.roleOf(req.params.groupId, payer.member_id) : null;
-      const confirming = contribution.status === 'submitted';
-      const neededRole = confirming
-        ? officers.confirmRole(payerRole)
-        : await officers.verifyRole(req.params.groupId, payerRole, contribution.recorded_by ? await officers.roleOf(req.params.groupId, contribution.recorded_by) : null);
-      const barred = [payer?.member_id, contribution.recorded_by, confirming ? null : contribution.confirmed_by];
-      if (req.membership.role !== neededRole || barred.includes(req.member.id)) {
-        return res.status(403).json({ error: `Only the ${officers.ROLE_LABEL[neededRole]} handling this step can return it` });
-      }
-      const updated = await service.rejectContribution({ contributionId: req.params.id, reason });
-      if (!updated) return res.status(409).json({ error: 'Contribution is not waiting for confirmation or verification' });
+      const note = req.body?.note?.trim() || null;
       await logAudit({
         groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-        action: 'rejected', entityType: 'contribution', entityId: req.params.id,
-        before: { status: contribution.status }, after: { status: 'rejected', reason },
+        action: 'disputed', entityType: 'contribution', entityId: contribution.id,
+        before: null, after: { amount: contribution.amount, note },
       });
-      res.json({ message: 'Contribution rejected', contribution: updated });
+      for (const role of officers.OFFICER_ROLES) {
+        await officers.notifyRole({
+          groupId: req.params.groupId, role, skip: [req.member.id],
+          type: 'contribution.disputed', title: 'A member disputed a contribution',
+          message: `${req.member.full_name ?? 'A member'} says the ${pesoText(contribution.amount)} recorded for them isn't right.${note ? ` "${note}"` : ''}`,
+        });
+      }
+      res.status(201).json({ message: 'Thanks — the officers have been told' });
     } catch (err) { next(err); }
   }
 );

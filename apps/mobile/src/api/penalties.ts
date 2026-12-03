@@ -33,8 +33,8 @@ export interface Penalty {
   membership: { member_id: string; role?: string; members: { full_name: string; avatar_url?: string | null } | null } | null;
 }
 
-/** Who may waive a penalty: the Organizer, except their own, which the Auditor waives. Mirrors the API's waiveRole. */
-export const waiveRole = (p: Penalty): 'owner' | 'auditor' => (p.membership?.role === 'owner' ? 'auditor' : 'owner');
+/** Who may waive a penalty: the Organizer, except their own, which the Treasurer waives. Mirrors the API's waiveRole. */
+export const waiveRole = (p: Penalty): 'owner' | 'treasurer' => (p.membership?.role === 'owner' ? 'treasurer' : 'owner');
 
 /** GET — list penalties for a group (officers). Optional status filter. */
 export async function listPenalties(groupId: string, status?: PenaltyStatus) {

@@ -1,5 +1,6 @@
 // Live verification of:
-//   TC-025: contribution rejection stores + surfaces a reason.
+//   TC-025: a correction (reversal) sends a posted contribution back to
+//           'rejected' with the reason.
 //   TC-039: a missed contribution past its due day auto-flags Late and
 //           charges a penalty (detected lazily when an officer views
 //           contributions — no cron in this stack).
@@ -52,11 +53,18 @@ async function main() {
   const cycleForReject = r.json.cycle.id;
   r = await call('POST', `/groups/${groupId}/contributions`, b.token, { cycle_id: cycleForReject, amount: 1000 });
   const contribId = r.json.contribution.id;
-  r = await call('POST', `/groups/${groupId}/contributions/${contribId}/reject`, a.token, {
-    reason: 'Proof shows PHP 800, submission states PHP 1,000',
-  });
-  console.log(r.status, JSON.stringify(r.json.contribution, null, 2));
-  const pass025 = r.status === 200 && r.json.contribution.rejection_reason === 'Proof shows PHP 800, submission states PHP 1,000';
+  // Payments post on submit (migration 0082); a wrong one is corrected with a
+  // reversal, which sends the contribution back to 'rejected' with the reason.
+  r = await call('GET', `/groups/${groupId}/contributions?status=approved`, a.token);
+  const posted = (r.json.contributions ?? []).find((c) => c.id === contribId);
+  const reason = 'Proof shows PHP 800, submission states PHP 1,000';
+  r = await call('POST', `/groups/${groupId}/ledger/${posted.ledger_entry_id}/reverse`, b.token, { reason });
+  console.log('request correction:', r.status, r.json.message ?? r.json.error);
+  r = await call('POST', `/groups/${groupId}/reversal-requests/${r.json.request.id}/finalize`, a.token);
+  console.log('approve correction:', r.status);
+  r = await call('GET', `/groups/${groupId}/contributions?status=rejected`, a.token);
+  const back = (r.json.contributions ?? []).find((c) => c.id === contribId);
+  const pass025 = !!back && back.rejection_reason === `Reversed: ${reason}`;
   console.log(pass025 ? 'TC-025 PASS' : 'TC-025 FAIL');
 
   console.log('\n=== TC-039 + TC-017: late penalty detection + waive ===');

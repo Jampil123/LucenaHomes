@@ -1,7 +1,8 @@
-export type GroupRole = 'owner' | 'treasurer' | 'auditor' | 'member';
+export type GroupRole = 'owner' | 'treasurer' | 'member';
 
-export const ALL_ROLES: GroupRole[] = ['owner', 'treasurer', 'auditor', 'member'];
-export const OFFICER_ROLES: GroupRole[] = ['owner', 'treasurer', 'auditor'];
+export const ALL_ROLES: GroupRole[] = ['owner', 'treasurer', 'member'];
+/** A group has two officers: the Organizer (owner) and the Treasurer (migration 0082). */
+export const OFFICER_ROLES: GroupRole[] = ['owner', 'treasurer'];
 
 export type Capability =
   // membership
@@ -14,10 +15,9 @@ export type Capability =
   | 'manageCycle'
   // contributions
   | 'submitContribution'
-  | 'approveContribution'      // SPEC-DIVERGENCE: §1.1 reserves approval to Auditor; API allows all officers
   // lending
   | 'applyLoan'
-  | 'approveLoan'              // approve+disburse fused; SPEC §1.2 wanted Organizer-authorize vs Treasurer-disburse
+  | 'approveLoan'              // Organizer decides (the Treasurer decides the Organizer's own); the Treasurer releases
   | 'recordRepayment'
   | 'viewLiquidity'
   // ledger
@@ -38,7 +38,7 @@ export type Capability =
 
 /** capability → roles permitted by the live API guards. */
 export const CAPABILITY_ROLES: Record<Capability, GroupRole[]> = {
-  viewMembers: ['owner', 'treasurer', 'auditor'],
+  viewMembers: ['owner', 'treasurer'],
   approveMembership: ['owner', 'treasurer'],
   setMemberRole: ['owner'],
   removeMember: ['owner'],
@@ -47,12 +47,11 @@ export const CAPABILITY_ROLES: Record<Capability, GroupRole[]> = {
   manageCycle: ['owner', 'treasurer'],
 
   submitContribution: ALL_ROLES,
-  approveContribution: ['owner', 'treasurer', 'auditor'],
 
   applyLoan: ALL_ROLES,
   approveLoan: ['owner', 'treasurer'],
   recordRepayment: ['owner', 'treasurer'],
-  viewLiquidity: ['owner', 'treasurer', 'auditor'],
+  viewLiquidity: ['owner', 'treasurer'],
 
   reverseLedger: ['owner'],
   postAdjustment: ['owner', 'treasurer'],
@@ -61,7 +60,7 @@ export const CAPABILITY_ROLES: Record<Capability, GroupRole[]> = {
   finalizeDistribution: ['owner'],
   cancelDistribution: ['owner', 'treasurer'],
 
-  viewReports: ['owner', 'treasurer', 'auditor'],
+  viewReports: ['owner', 'treasurer'],
   viewFundSummary: ALL_ROLES,
   viewOfficers: ALL_ROLES,
 

@@ -16,7 +16,7 @@ export type LoanStatus = 'pending' | 'approved' | 'active' | 'paid' | 'rejected'
 export type DistributionStatus = 'draft' | 'previewed' | 'finalized';
 
 // ---- Roles ----
-export type GroupRole = 'owner' | 'treasurer' | 'auditor' | 'member';
+export type GroupRole = 'owner' | 'treasurer' | 'member';
 export type PlatformRole = 'sysadmin';
 
 // ---- Intents (for badges) ----
@@ -33,6 +33,5 @@ export const ACCOUNT_STATUS: Record<AccountStatus, { label: string; intent: Inte
 export const ROLE_LABEL: Record<GroupRole, string> = {
   owner: 'Organizer',
   treasurer: 'Treasurer',
-  auditor: 'Auditor',
   member: 'Member',
 };

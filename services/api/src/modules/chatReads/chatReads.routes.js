@@ -5,8 +5,8 @@ const requireGroupRole = require('../../middleware/requireGroupRole');
 const service = require('./chatReads.service');
 const { isActiveMember } = require('../directMessages/directMessages.service');
 
-const ANY_ROLE = ['member', 'treasurer', 'auditor', 'owner'];
-const OFFICER_ROLES = ['owner', 'treasurer', 'auditor'];
+const ANY_ROLE = ['member', 'treasurer', 'owner'];
+const OFFICER_ROLES = ['owner', 'treasurer'];
 const ROOMS = ['general', 'officers'];
 const DM = /^dm:([0-9a-f-]{36})$/;
 

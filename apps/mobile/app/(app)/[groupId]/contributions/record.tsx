@@ -16,7 +16,6 @@ import { formatPeso, toAmountString } from '@/lib/money';
 import { uploadImage } from '@/lib/upload';
 import { useQuery } from '@/hooks/useApi';
 import { useAuth } from '@/context/AuthContext';
-import { useActiveGroup } from '@/context/GroupContext';
 import { listMembers } from '@/api/groups';
 import type { PaymentMethod } from '@/api/contributions';
 import { useContributions, useSubmitContribution } from '@/features/contributions/contributions.hooks';
@@ -29,7 +28,7 @@ const METHODS: { key: PaymentMethod; icon: any; tileLabel: string; refLabel: str
   {
     key: 'cash', icon: Banknote, tileLabel: 'Cash',
     refLabel: 'Receipt or slip number', ph: 'e.g. slip 041',
-    dropTitle: 'Photo of the signed slip', dropSub: 'The Auditor checks against this. No slip? A receipt number is generated for you.',
+    dropTitle: 'Photo of the signed slip', dropSub: 'The member can check against this. No slip? A receipt number is generated for you.',
     required: false, warn: true,
   },
 ];
@@ -53,9 +52,7 @@ export default function RecordPayment() {
   const { groupId, membershipId } = useLocalSearchParams<{ groupId: string; membershipId: string }>();
   const router = useRouter();
   const { member } = useAuth();
-  const { role } = useActiveGroup();
   // Backend rule (migration 0062): a Treasurer's entry must be confirmed by the Owner.
-  const confirmer = role === 'treasurer' ? 'the Organizer' : 'another officer';
 
   const { cycle } = useActiveCycle(groupId!);
   const membersQ = useQuery(() => listMembers(groupId!), [groupId]);
@@ -124,12 +121,8 @@ export default function RecordPayment() {
         proof_url,
       });
       if (ok !== undefined) {
-        // Nothing posts on recording (migration 0075): it waits for a confirmation and/or the Auditor's verification.
-        toast(isSelf
-          ? `Submitted for ${confirmer} to confirm`
-          : ok.contribution?.status === 'confirmed'
-            ? `${formatPeso(amt)} recorded — waiting for the Auditor’s verification`
-            : `${formatPeso(amt)} recorded — waiting for the Treasurer to confirm`);
+        // Recording posts it right away (migration 0082); the member is told.
+        toast(isSelf ? `${formatPeso(amt)} posted` : `${formatPeso(amt)} recorded and posted`);
         goBack(router);
       } else if (submit.error) {
         Alert.alert('Could not record', submit.error.message);
@@ -145,7 +138,7 @@ export default function RecordPayment() {
   const barNote = coveredByCredit ? 'Nothing to collect — the member can apply their credit'
     : !amtNum ? 'Enter the amount received'
     : needsRef ? `A ${methodCfg.refLabel.toLowerCase()} is required`
-    : isSelf ? `Goes to ${confirmer} for confirmation` : 'Posts to the ledger right away';
+    : 'Posts to the ledger right away';
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: semantic.background }} edges={['top', 'bottom']}>
@@ -180,10 +173,6 @@ export default function RecordPayment() {
               </View>
               <Text style={{ marginLeft: 'auto', fontSize: 19, fontFamily: 'Poppins_700Bold', color: semantic.dashCard }}>{formatPeso(expected)}</Text>
             </View>
-
-            {isSelf ? (
-              <Notice tone="warning" title="You're recording your own payment" body={`You can't confirm it yourself — ${confirmer} will.`} />
-            ) : null}
 
             {/* ---------------- What was paid ---------------- */}
             <View>

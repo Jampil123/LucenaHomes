@@ -9,7 +9,7 @@ import { semantic, intent } from '@/theme/colors';
 import { DetailSection } from '@/features/activity/DetailCard';
 import { formatPeso } from '@/lib/money';
 import { useAuditLog } from '@/features/auditlog/auditlog.hooks';
-import { describe, ROLE_LABEL } from '@/features/auditlog/describe';
+import { describe, roleLabel } from '@/features/auditlog/describe';
 
 const AREA: Record<string, string> = {
   membership_approval: 'Members', membership_role: 'Members', organizer_handover: 'Members', membership_heads: 'Members',
@@ -29,7 +29,7 @@ const FIELDS: { key: string; label: string; fmt?: (v: any) => string }[] = [
   { key: 'total_amount', label: 'Total', fmt: formatPeso },
   { key: 'contribution_amount', label: 'Contribution per head', fmt: formatPeso },
   { key: 'heads', label: 'Heads' },
-  { key: 'role', label: 'Role', fmt: (v) => ROLE_LABEL[v] ?? v },
+  { key: 'role', label: 'Role', fmt: (v) => roleLabel(v) },
   { key: 'name', label: 'Name' },
   { key: 'number', label: 'GCash number' },
   { key: 'direction', label: 'Direction', fmt: (v) => (v === 'credit' ? 'Money in' : 'Money out') },
@@ -41,7 +41,7 @@ function dateTime(iso: string) {
   return `${d.toLocaleDateString('en-PH', { month: 'long', day: 'numeric', year: 'numeric' })}, ${d.toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' })}`;
 }
 
-/** One audit-log entry, opened from the Organizer's activity feed or the Auditor's audit log; the header is the close icon alone. */
+/** One audit-log entry, opened from the activity feed or the audit trail; the header is the close icon alone. */
 export function AuditEntryDetail() {
   const { groupId, id, at } = useLocalSearchParams<{ groupId: string; id: string; at?: string }>();
   const router = useRouter();
@@ -77,7 +77,7 @@ export function AuditEntryDetail() {
 
   const rows = [
     { k: 'Done by', v: e.actor?.full_name ?? 'Someone' },
-    ...(e.actor_role ? [{ k: 'Role', v: ROLE_LABEL[e.actor_role] ?? e.actor_role }] : []),
+    ...(e.actor_role ? [{ k: 'Role', v: roleLabel(e.actor_role) }] : []),
     { k: 'Area', v: AREA[e.entity_type] ?? e.entity_type.replace(/_/g, ' ') },
     { k: 'When', v: dateTime(e.created_at) },
   ];

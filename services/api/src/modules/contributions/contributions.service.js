@@ -1,5 +1,4 @@
 const supabase = require('../../config/supabase');
-const { notify } = require('../../lib/notifications');
 const { withSignedProof } = require('../../lib/proofUrl');
 
 // Used to validate an officer-supplied membership_id belongs to this group
@@ -79,11 +78,8 @@ async function createContribution(input) {
       proof_url: input.proofUrl,
       external_reference: input.externalReference,
       recorded_by: input.recordedBy,
-      // Distinguishes an officer recording someone else's payment from a
-      // member's own self-submission — both sit in the same 'submitted'
-      // queue, but the app splits them into separate review tabs (see
-      // contributions/confirm.tsx: Pending vs Awaiting Auditor) and the
-      // wording differs ("Auditor verifies" vs "officer confirms").
+      // An officer recording someone's cash in person, as opposed to the
+      // member's own submission — shown to the member as "Recorded for me".
       is_walk_in: input.isWalkIn ?? false,
       penalty_applied: input.penaltyApplied ?? 0,
       top_up_of: input.topUpOf ?? null,
@@ -96,16 +92,21 @@ async function createContribution(input) {
   return data;
 }
 
-// Walk-in: recorded by the person who'd confirm it (usually the Treasurer
-// taking cash in person), it's confirmed on recording and goes straight to
-// "Pending verification" — never straight to the ledger (migration 0075).
-async function recordWalkIn({ contributionId, recorderId }) {
-  const { data, error } = await supabase.rpc('record_walk_in_contribution', {
+// Posts a just-submitted contribution to the ledger (migration 0082).
+async function postContribution({ contributionId, actorId }) {
+  const { data, error } = await supabase.rpc('post_contribution', {
     p_contribution_id: contributionId,
-    p_recorder_id: recorderId,
+    p_actor_id: actorId,
   });
   if (error) throw error;
   return data;
+}
+
+// A claim whose posting failed is removed so nothing is left half-recorded.
+async function discardContribution(contributionId) {
+  await supabase.from('penalties').update({ paid_with_contribution_id: null }).eq('paid_with_contribution_id', contributionId).eq('status', 'pending');
+  const { error } = await supabase.from('contributions').delete().eq('id', contributionId).eq('status', 'submitted');
+  if (error) throw error;
 }
 
 async function listContributions({ groupId, membershipId, role, status, cycleId, filterMembershipId }) {
@@ -123,7 +124,7 @@ async function listContributions({ groupId, membershipId, role, status, cycleId,
 
 // Advisory duplicate check the client runs before submitting (same GCash
 // reference number reused, whether by mistake or resubmission) — flags, never
-// blocks; the officer reviewing still makes the actual call.
+// blocks; the Treasurer can still request a correction afterwards.
 async function hasDuplicateReference(groupId, externalReference) {
   const { data, error } = await supabase
     .from('contributions')
@@ -142,62 +143,7 @@ async function getContribution(id) {
   return data;
 }
 
-// Step 1 — the fund holder confirms the money arrived. Posts nothing.
-async function confirmContribution({ contributionId, confirmerId }) {
-  const { data, error } = await supabase.rpc('confirm_contribution', {
-    p_contribution_id: contributionId,
-    p_confirmer_id: confirmerId,
-  });
-  if (error) throw error;
-  return data;
-}
-
-// Step 2 — the independent check. This is what posts to the ledger.
-async function verifyContribution({ contributionId, verifierId }) {
-  const { data, error } = await supabase.rpc('verify_contribution', {
-    p_contribution_id: contributionId,
-    p_verifier_id: verifierId,
-  });
-  if (error) throw error;
-  return data;
-}
-
-async function rejectContribution({ contributionId, reason }) {
-  const { data, error } = await supabase
-    .from('contributions')
-    .update({
-      status: 'rejected',
-      rejection_reason: reason ?? null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', contributionId)
-    // Either step can send it back: the confirmer, or the verifier after confirmation.
-    .in('status', ['submitted', 'confirmed'])
-    .select()
-    .maybeSingle();
-  if (error) throw error;
-
-  if (data) {
-    // Notify the member whose contribution this is — not necessarily the
-    // recorder, since an officer may have recorded it on their behalf (TC-018).
-    const { data: membership } = await supabase
-      .from('memberships').select('member_id, group_id').eq('id', data.membership_id).maybeSingle();
-    if (membership) {
-      await notify({
-        memberId: membership.member_id,
-        groupId: membership.group_id,
-        type: 'contribution.rejected',
-        title: 'Contribution rejected',
-        message: reason ? `Your contribution was rejected: ${reason}` : 'Your contribution was rejected.',
-      });
-    }
-  }
-
-  return data;
-}
-
 module.exports = {
   createContribution, listContributions, getContribution, getActiveMembership, planPayment, applyCredit,
-  confirmContribution, verifyContribution, rejectContribution, hasDuplicateReference,
-  recordWalkIn,
+  postContribution, discardContribution, hasDuplicateReference,
 };

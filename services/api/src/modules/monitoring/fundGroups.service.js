@@ -15,7 +15,7 @@ const supabase = require('../../config/supabase');
 const { notify } = require('../../lib/notifications');
 const { isMissingColumn } = require('../../lib/groupSuspension');
 
-const OFFICER_ROLES = ['owner', 'treasurer', 'auditor'];
+const OFFICER_ROLES = ['owner', 'treasurer'];
 const OPEN_REPORT_STATUSES = ['new', 'under_review', 'investigating'];
 
 // Adds suspension and open-report counts to the monitoring rows. Kept out of

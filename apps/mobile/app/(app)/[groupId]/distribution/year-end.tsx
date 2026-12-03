@@ -15,12 +15,11 @@ import { semantic, intent, shadowToken } from '@/theme/colors';
 import { getStatusMeta } from '@/theme/status';
 import { formatPeso } from '@/lib/money';
 import { useActiveGroup } from '@/context/GroupContext';
-import { useAuth } from '@/context/AuthContext';
 import { can } from '@/constants/roles';
 import { useSummary } from '@/features/reporting/reporting.hooks';
 import { usePenalties } from '@/features/penalties/penalties.hooks';
 import {
-  useDistributions, useDistribution, usePreviewDistribution, useVerifyDistribution, useUnverifyDistribution, useReturnDistribution, useFinalizeDistribution, useCancelDistribution,
+  useDistributions, useDistribution, usePreviewDistribution, useReturnDistribution, useFinalizeDistribution, useCancelDistribution,
   useSubmitDistribution, useDistributionReadiness, useLedgerCheck, useDistributionEstimate, useReleasePayout,
 } from '@/features/distribution/distribution.hooks';
 import { useActiveCycle } from '@/features/cycles/cycles.hooks';
@@ -161,13 +160,10 @@ function LedgerCompare({ check }: { check: LedgerCheck }) {
 export default function YearEnd() {
   const { groupId } = useLocalSearchParams<{ groupId: string }>();
   const { role } = useActiveGroup();
-  const { member } = useAuth();
   const summary = useSummary(groupId!);
   const distributions = useDistributions(groupId!);
   const pendingPenalties = usePenalties(groupId!, 'pending');
   const preview = usePreviewDistribution(groupId!);
-  const verify = useVerifyDistribution(groupId!);
-  const unverify = useUnverifyDistribution(groupId!);
   const returnBack = useReturnDistribution(groupId!);
   const [returning, setReturning] = useState(false);
   const finalize = useFinalizeDistribution(groupId!);
@@ -197,11 +193,10 @@ export default function YearEnd() {
 
   const ledger = useLedgerCheck(
     groupId!, current?.id,
-    (role === 'auditor' || role === 'owner') && (previewed || verified) && current?.capital_total != null,
+    role === 'owner' && (previewed || verified) && current?.capital_total != null,
   );
   const ledgerMismatch = !!ledger.data && !ledger.data.matches;
   const movedMembers = new Set((ledger.data?.members ?? []).map((m) => m.membership_id));
-  const [verifying, setVerifying] = useState(false);
 
   // What's on screen: the distribution in progress (or this cycle's finalized one).
   // With none, officers see a live estimate of the split instead (nothing saved).
@@ -209,7 +204,7 @@ export default function YearEnd() {
   const inFlight = draft || previewed || verified;
   const finalizedThisCycle = finalized && (!activeCycle || current?.cycle_id === activeCycle.id);
   const record = inFlight || finalizedThisCycle ? current : null;
-  const isOfficer = role === 'owner' || role === 'treasurer' || role === 'auditor';
+  const isOfficer = role === 'owner' || role === 'treasurer';
   const showEstimate = isOfficer && !!activeCycle && !record;
   const estimate = useDistributionEstimate(groupId!, showEstimate);
   const router = useRouter();
@@ -258,39 +253,12 @@ export default function YearEnd() {
   async function onSubmit() {
     if (!current) return;
     const res = await submit.run(current.id);
-    if (res) { toast('Sent to the Auditor for verification'); distributions.refetch(); detail.refetch(); }
+    if (res) { toast('Sent to the Organizer to approve'); distributions.refetch(); detail.refetch(); }
     else if (submit.error) Alert.alert('Could not submit', submit.error.message);
   }
 
-  async function onVerify(notes: string) {
-    setVerifying(false);
-    if (!current) return;
-    const res = await verify.run(current.id, notes || undefined);
-    if (res) { toast('Distribution verified — the Organizer finalizes it next'); distributions.refetch(); detail.refetch(); }
-    else if (verify.error) Alert.alert('Could not verify', verify.error.message);
-  }
-
-  // The Auditor who verified can take it back until the Organizer finalizes.
-  const canUnverify = role === 'auditor' && verified && !!member?.id && current?.verified_by === member.id;
-
-  function onUnverify() {
-    if (!current) return;
-    Alert.alert('Undo your verification?', 'The preview goes back to waiting for verification, and the Organizer can’t finalize it until it’s verified again.', [
-      { text: 'Keep it', style: 'cancel' },
-      {
-        text: 'Undo',
-        style: 'destructive',
-        onPress: async () => {
-          const res = await unverify.run(current.id);
-          if (res) { toast('Verification undone'); distributions.refetch(); detail.refetch(); }
-          else if (unverify.error) Alert.alert('Could not undo', unverify.error.message);
-        },
-      },
-    ]);
-  }
-
-  // The Auditor can send it back before verifying, or after verifying it themselves, until it's finalized.
-  const canReturn = role === 'auditor' && (previewed || canUnverify);
+  // The Organizer approves it, or sends it back to the Treasurer with a reason.
+  const canReturn = role === 'owner' && (previewed || verified);
 
   async function onReturn(reason: string) {
     setReturning(false);
@@ -300,14 +268,14 @@ export default function YearEnd() {
     else if (returnBack.error) Alert.alert('Could not return', returnBack.error.message);
   }
 
-  // A draft (Treasurer) or a preview the Auditor hasn't verified yet can be removed.
+  // A draft (Treasurer) or a preview the Organizer hasn't approved yet can be removed.
   const canCancel = (previewed && can(role, 'cancelDistribution')) || (draft && isTreasurer);
 
   function onCancel() {
     if (!current) return;
     Alert.alert(
       draft ? 'Discard this draft?' : `Cancel the ${current.period} preview?`,
-      draft ? 'Nothing is sent to the Auditor. You can prepare a new one any time.' : 'This deletes the preview. Nothing has been paid — you can build a new one any time.', [
+      draft ? 'Nothing is sent to the Organizer. You can prepare a new one any time.' : 'This deletes the preview. Nothing has been paid — you can build a new one any time.', [
       { text: 'Keep it', style: 'cancel' },
       {
         text: draft ? 'Discard' : 'Cancel preview',
@@ -331,14 +299,14 @@ export default function YearEnd() {
       toast("Approved — the Treasurer releases each member's payout next");
     } else if (finalize.error) {
       ledger.refetch();
-      Alert.alert('Could not finalize', finalize.error.message);
+      Alert.alert('Could not approve', finalize.error.message);
     }
   }
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: semantic.background }} edges={[]}>
       <BandHeader title="Year-End Distribution" />
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: (canCancel && role === 'owner') || role === 'auditor' || (draft && isTreasurer) || canRelease ? 190 : 130, gap: 4 }} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: (canCancel && role === 'owner') || (draft && isTreasurer) || canRelease ? 190 : 130, gap: 4 }} keyboardShouldPersistTaps="handled">
 
         {/* ---------------- Summary ---------------- */}
         <View style={{ paddingHorizontal: 2 }}>
@@ -384,7 +352,7 @@ export default function YearEnd() {
               </View>
             ) : null}
             {previewed ? (
-              <Text variant="caption" color="secondary">Waiting for the Auditor. Preparing again replaces what you submitted.</Text>
+              <Text variant="caption" color="secondary">Waiting for the Organizer to approve. Preparing again replaces what you submitted.</Text>
             ) : null}
             <Button
               label={draft || previewed || returned ? 'Prepare again' : 'Prepare preview'}
@@ -395,16 +363,16 @@ export default function YearEnd() {
             />
           </View>
         ) : !current || finalized ? (
-          <Text variant="caption" color="secondary" style={{ marginTop: 14, paddingHorizontal: 2 }}>The Treasurer prepares the preview. The Auditor verifies it, then the Organizer finalizes.</Text>
+          <Text variant="caption" color="secondary" style={{ marginTop: 14, paddingHorizontal: 2 }}>The Treasurer prepares the preview, then the Organizer checks it and approves.</Text>
         ) : null}
 
         {record?.capital_total != null ? <Totals d={record} /> : null}
 
-        {/* ---------------- Returned by the Auditor (UC-YD-02 A1 / UC-YD-01 A1) ---------------- */}
+        {/* ---------------- Returned by the Organizer (UC-YD-02 A1 / UC-YD-01 A1) ---------------- */}
         {returned && current ? (
           <View style={{ backgroundColor: intent.danger.soft, borderRadius: 16, padding: 14, marginTop: 14, gap: 4 }}>
             <Text variant="label" style={{ color: intent.danger.text, fontSize: 12.5 }}>
-              Returned by the Auditor{current.returned_at ? ` · ${shortDate(current.returned_at)}` : ''}
+              Returned by the Organizer{current.returned_at ? ` · ${shortDate(current.returned_at)}` : ''}
             </Text>
             <Text style={{ fontSize: 13, color: semantic.textPrimary, lineHeight: 18 }}>{current.return_reason ?? 'No notes were given.'}</Text>
             <Text variant="caption" color="secondary" style={{ marginTop: 4, lineHeight: 16 }}>
@@ -459,13 +427,12 @@ export default function YearEnd() {
             {/* ---------------- Approval chain ---------------- */}
             <View style={{ alignItems: 'center', marginTop: 22, marginBottom: 12 }}>
               <Text style={{ fontSize: 13, fontFamily: 'Poppins_600SemiBold', color: semantic.textPrimary }}>
-                {finalized ? 'Approval trail' : 'Before you can finalize'}
+                {finalized ? 'Approval trail' : 'Before it can be paid out'}
               </Text>
             </View>
             <Gates steps={[
               { state: draft || returned ? 'now' : 'done', label: 'Treasurer prepares preview', sub: draft ? 'Not submitted yet' : returned ? 'Returned — prepare again' : `Submitted ${shortDate(current.submitted_at ?? current.created_at)}` },
-              { state: verified || finalized ? 'done' : draft || returned ? 'wait' : 'now', label: 'Auditor verifies', sub: verified || finalized ? `Verified ${shortDate(current.verified_at)}` : undefined },
-              { state: finalized ? 'done' : verified ? 'now' : 'wait', label: 'Organizer finalizes', sub: finalized ? `Finalized ${shortDateTime(current.finalized_at)}` : undefined },
+              { state: finalized ? 'done' : previewed || verified ? 'now' : 'wait', label: 'Organizer checks and approves', sub: finalized ? `Approved ${shortDateTime(current.finalized_at)}` : undefined },
               { state: allReleased ? 'done' : finalized ? 'now' : 'wait', label: 'Treasurer releases', sub: finalized ? `${releasedCount} of ${allocations.length} released` : undefined },
             ]} />
 
@@ -480,10 +447,10 @@ export default function YearEnd() {
               </View>
             ) : null}
 
-            {/* ---------------- Auditor's notes ---------------- */}
+            {/* ---------------- Notes from an earlier verification ---------------- */}
             {(verified || finalized) && current.verify_notes ? (
               <View style={{ backgroundColor: intent.info.soft, borderRadius: 16, padding: 14, marginTop: 14, gap: 4 }}>
-                <Text variant="label" style={{ color: intent.info.text, fontSize: 12.5 }}>{"Auditor's notes"}</Text>
+                <Text variant="label" style={{ color: intent.info.text, fontSize: 12.5 }}>Notes</Text>
                 <Text style={{ fontSize: 13, color: semantic.textPrimary, lineHeight: 18 }}>{current.verify_notes}</Text>
               </View>
             ) : null}
@@ -576,24 +543,20 @@ export default function YearEnd() {
         ) : null}
       </ScrollView>
 
-      {current && !finalized && !returned && (role === 'owner' || (role === 'auditor' && (previewed || canUnverify)) || canCancel || (draft && isTreasurer)) ? (
+      {current && !finalized && !returned && (role === 'owner' || canCancel || (draft && isTreasurer)) ? (
         <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: 16, paddingTop: 10, backgroundColor: semantic.background, borderTopWidth: 1, borderColor: semantic.border, gap: 10 }}>
-          {role === 'auditor' ? (
+          {draft && isTreasurer ? (
+            <Button label="Submit to the Organizer" onPress={onSubmit} loading={submit.loading} disabled={fundChanged} />
+          ) : role === 'owner' ? (
             <>
-              {canUnverify
-                ? <Button label="Undo verification" variant="ghost" onPress={onUnverify} loading={unverify.loading} />
-                : <Button label="Verify" onPress={() => setVerifying(true)} loading={verify.loading} disabled={ledgerMismatch || ledger.loading} />}
+              <Button
+                label={previewed || verified ? 'Approve distribution' : 'Waiting on the Treasurer'}
+                onPress={() => setConfirmFinalize(true)}
+                disabled={!(previewed || verified) || fundChanged || ledgerMismatch || ledger.loading}
+                loading={finalize.loading}
+              />
               {canReturn ? <Button label="Return to Treasurer" variant="ghost" onPress={() => setReturning(true)} loading={returnBack.loading} /> : null}
             </>
-          ) : draft && isTreasurer ? (
-            <Button label="Submit for Verification" onPress={onSubmit} loading={submit.loading} disabled={fundChanged} />
-          ) : role === 'owner' ? (
-            <Button
-              label={verified ? 'Finalize distribution' : 'Waiting on Auditor verification'}
-              onPress={() => setConfirmFinalize(true)}
-              disabled={!verified || fundChanged || ledgerMismatch}
-              loading={finalize.loading}
-            />
           ) : null}
           {canCancel ? (
             <Button label={draft ? 'Discard draft' : 'Cancel preview'} variant="ghost" onPress={onCancel} loading={cancel.loading} />
@@ -632,21 +595,13 @@ export default function YearEnd() {
       <ConfirmDialog
         visible={confirmFinalize}
         icon={Lock}
-        title={`Finalize the ${current?.period ?? ''} distribution?`}
+        title={`Approve the ${current?.period ?? ''} distribution?`}
         message={`This approves ${formatPeso(current?.total_amount ?? 0)} for ${allocations.length} member${allocations.length === 1 ? '' : 's'} and settles their deducted loans and penalties. The money stays in the fund until the Treasurer releases each payout. It can't be changed after this.`}
-        confirmLabel="Finalize"
+        confirmLabel="Approve"
         destructive
         loading={finalize.loading}
         onCancel={() => setConfirmFinalize(false)}
         onConfirm={onFinalize}
-      />
-      <ReasonPrompt
-        visible={verifying}
-        title={`Verify the ${current?.period ?? ''} distribution?`}
-        placeholder="Notes for the Organizer (optional)"
-        confirmLabel="Verify"
-        onCancel={() => setVerifying(false)}
-        onConfirm={onVerify}
       />
       <ReasonPrompt
         visible={returning}

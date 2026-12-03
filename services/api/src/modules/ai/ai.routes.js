@@ -9,7 +9,7 @@ const requireAuth = require('../../middleware/auth');
 const requireGroupRole = require('../../middleware/requireGroupRole');
 const { structureProofImage } = require('../../integrations/ai/groq');
 
-const ALL_ROLES = ['member', 'treasurer', 'auditor', 'owner'];
+const ALL_ROLES = ['member', 'treasurer', 'owner'];
 const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 // ~8MB source image, base64-encoded (~1.37x larger) — generous for a phone
 // photo, small enough to stay well under Express's json body limit (app.js).

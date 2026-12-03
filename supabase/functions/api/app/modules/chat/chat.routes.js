@@ -6,7 +6,7 @@ import service from './chat.service.js';
 const router = express.Router();
 
 const CHANNELS = ['officers', 'general'];
-const OFFICER_ROLES = ['owner', 'treasurer', 'auditor'];
+const OFFICER_ROLES = ['owner', 'treasurer'];
 const MAX_BODY_LEN = 2000; // mirrors the DB check constraint in 0018_messages.sql
 
 function isValidChannel(c) {
@@ -15,7 +15,7 @@ function isValidChannel(c) {
 
 // GET /api/groups/:groupId/messages?channel=general&limit=30&before=<ISO>
 router.get('/groups/:groupId/messages', requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']), // broad: any active member
+  requireGroupRole(['member', 'treasurer', 'owner']), // broad: any active member
   async (req, res, next) => {
     try {
       const { channel, limit, before } = req.query;
@@ -39,7 +39,7 @@ router.get('/groups/:groupId/messages', requireAuth,
 // already point at the public `chat-media` bucket (the client uploads there
 // directly with its own authenticated Supabase session before calling this).
 router.post('/groups/:groupId/messages', requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const { channel, body, image_url } = req.body;

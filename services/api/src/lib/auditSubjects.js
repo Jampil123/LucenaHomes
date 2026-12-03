@@ -1,7 +1,7 @@
 // services/api/src/lib/auditSubjects.js
 // KapitPondo — What each audit_log row is ABOUT, in the words the app shows:
 // whose record it was and the numbers people use to point at things
-// (LE-1043, LN-0147, FL-07, AF-03). One batched lookup per entity type for a
+// (LE-1043, LN-0147). One batched lookup per entity type for a
 // whole page of rows, attached as `subject` so the app can say "Verified loan
 // repayment LE-1043" instead of "Verified a repayment".
 
@@ -31,21 +31,17 @@ async function withSubjects(rows) {
 
   const contributionIds = ids('contribution');
   const paymentIds = ids('loan_payment');
-  const [contributions, payments, loans, reversals, flags, findings] = await Promise.all([
+  const [contributions, payments, loans, reversals] = await Promise.all([
     select('contributions', 'id, ledger_entry:ledger_entries!ledger_entry_id(entry_no), memberships!membership_id(members!member_id(full_name))', contributionIds),
     select('loan_payments', 'id, ledger_entry:ledger_entries!ledger_entry_id(entry_no), loans(loan_no, membership:memberships!membership_id(members!member_id(full_name)))', paymentIds),
     select('loans', 'id, loan_no, membership:memberships!membership_id(members!member_id(full_name))', ids('loan', 'loan_decision', 'loan_disbursement')),
     select('ledger_reversal_requests', 'id, entry:ledger_entries!entry_id(entry_no, membership:memberships!membership_id(members!member_id(full_name))), reversal:ledger_entries!reversal_entry_id(entry_no)', ids('reversal_request')),
-    select('audit_flags', 'id, seq', ids('audit_flag')),
-    select('audit_findings', 'id, seq', ids('audit_finding')),
   ]);
 
   contributions.forEach((c) => subjects.set(c.id, { name: c.memberships?.members?.full_name ?? null, entry: c.ledger_entry?.entry_no ?? null }));
   payments.forEach((p) => subjects.set(p.id, { name: p.loans?.membership?.members?.full_name ?? null, entry: p.ledger_entry?.entry_no ?? null, loan: p.loans?.loan_no ?? null }));
   loans.forEach((l) => subjects.set(l.id, { name: l.membership?.members?.full_name ?? null, loan: l.loan_no }));
   reversals.forEach((r) => subjects.set(r.id, { name: r.entry?.membership?.members?.full_name ?? null, entry: r.entry?.entry_no ?? null, reversing_entry: r.reversal?.entry_no ?? null }));
-  flags.forEach((f) => subjects.set(f.id, { ref: `FL-${pad(f.seq, 2)}` }));
-  findings.forEach((f) => subjects.set(f.id, { ref: `AF-${pad(f.seq, 2)}` }));
 
   const format = (s) => s && {
     name: s.name ?? null,

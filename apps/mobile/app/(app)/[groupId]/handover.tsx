@@ -28,7 +28,7 @@ import {
   type HandoverCandidate, type HandoverRequest,
 } from '@/api/groups';
 
-const ROLE_LABEL: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', auditor: 'Auditor', member: 'Member' };
+const ROLE_LABEL: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', member: 'Member' };
 
 function shortDate(iso: string | null | undefined) {
   if (!iso) return '—';
@@ -174,7 +174,7 @@ export default function Handover() {
               <Title>What you take over</Title>
               <TaskList />
               <Text variant="caption" color="secondary" style={{ marginTop: 8 }}>
-                Membership and loan requests, reversals and the year-end distribution come to you. Your own pending loan goes to the Auditor.
+                Membership and loan requests, expenses, corrections and the year-end distribution come to you. Your own loans and penalties go to the Treasurer.
               </Text>
             </>
           ) : isOwner && h ? (

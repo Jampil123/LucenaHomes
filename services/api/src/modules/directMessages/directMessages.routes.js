@@ -11,7 +11,7 @@ const MAX_BODY_LEN = 2000; // mirrors the DB check constraint in 0050_direct_mes
 // GET /api/groups/:groupId/direct-messages/latest — { latest: { [otherMemberId]: message } }.
 // Must stay above /:otherMemberId, or "latest" would be read as a member id.
 router.get('/groups/:groupId/direct-messages/latest', requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const latest = await service.latestPerConversation({ groupId: req.params.groupId, memberId: req.member.id });
@@ -26,7 +26,7 @@ router.get('/groups/:groupId/direct-messages/latest', requireAuth,
 // member with a role), so there's no capability gate beyond active
 // membership on both sides.
 router.get('/groups/:groupId/direct-messages/:otherMemberId', requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const { groupId, otherMemberId } = req.params;
@@ -48,7 +48,7 @@ router.get('/groups/:groupId/direct-messages/:otherMemberId', requireAuth,
 
 // POST /api/groups/:groupId/direct-messages  { recipient_id, body, image_url? }
 router.post('/groups/:groupId/direct-messages', requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const { groupId } = req.params;

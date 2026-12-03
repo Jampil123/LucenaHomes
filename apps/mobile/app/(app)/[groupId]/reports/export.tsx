@@ -19,7 +19,7 @@ import { useFinancialReport, exportFinancialReport, typeLabel, type FinancialRep
 type PeriodKey = 'cycle' | 'month' | 'custom';
 type ReportType = 'financial' | 'audit';
 
-const SECTIONS: ReportSection[] = ['verified', 'rejected', 'flags', 'findings', 'loans'];
+const SECTIONS: ReportSection[] = ['decisions', 'rejected', 'corrections', 'disputes'];
 
 function SectionLabel({ children }: { children: string }) {
   return <Text variant="label" color="secondary" style={{ fontSize: 12.5, fontWeight: '500', marginTop: 18, marginBottom: 8 }}>{children}</Text>;
@@ -70,14 +70,15 @@ export default function ReportsExport() {
   const { groupId, type: initialType } = useLocalSearchParams<{ groupId: string; type?: string }>();
   const { group, role } = useActiveGroup();
   const { cycle } = useActiveCycle(groupId!);
-  const isAuditor = role === 'auditor';
+  // Both officers can export the audit report.
+  const isOfficer = role === 'owner' || role === 'treasurer';
 
   const today = useMemo(() => new Date(), []);
   const monthStart = toIsoDate(new Date(today.getFullYear(), today.getMonth(), 1));
   const todayIso = toIsoDate(today);
   const monthName = today.toLocaleDateString('en-PH', { month: 'long' });
 
-  const [type, setType] = useState<ReportType>(isAuditor && initialType === 'audit' ? 'audit' : 'financial');
+  const [type, setType] = useState<ReportType>(isOfficer && initialType === 'audit' ? 'audit' : 'financial');
   const [periodKey, setPeriodKey] = useState<PeriodKey>('cycle');
   const [customFrom, setCustomFrom] = useState(monthStart);
   const [customTo, setCustomTo] = useState(todayIso);
@@ -93,7 +94,7 @@ export default function ReportsExport() {
       : { label: `${monthName} ${today.getFullYear()}`, from: monthStart, to: todayIso };
 
   const financial = useFinancialReport(groupId!, period);
-  const audit = useAuditReport(isAuditor ? groupId! : '', period);
+  const audit = useAuditReport(isOfficer ? groupId! : '', period);
   const toggle = (s: ReportSection) => setInclude((cur) => (cur.includes(s) ? cur.filter((x) => x !== s) : SECTIONS.filter((x) => x === s || cur.includes(x))));
 
   const ready = type === 'financial' ? !!financial.data : !!audit.data && include.length > 0;
@@ -120,7 +121,7 @@ export default function ReportsExport() {
     <SafeAreaView style={{ flex: 1, backgroundColor: semantic.background }} edges={['bottom']}>
       <BandHeader title="Reports" />
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}>
-        {isAuditor ? (
+        {isOfficer ? (
           <>
             <SectionLabel>Report</SectionLabel>
             <Segmented<ReportType>

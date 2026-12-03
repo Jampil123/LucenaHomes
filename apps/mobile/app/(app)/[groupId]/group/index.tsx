@@ -17,11 +17,10 @@ import { useQuery, useAction } from '@/hooks/useApi';
 import { listOfficers, listMemberDirectory, leaveGroup } from '@/api/groups';
 
 
-const ROLE_LABEL: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', auditor: 'Auditor', member: 'Member' };
+const ROLE_LABEL: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', member: 'Member' };
 const ROLE_DUTY: Record<string, string> = {
-  owner: 'Approves members and loan requests, waives penalties, finalizes the year-end distribution',
-  treasurer: 'Confirms contributions and repayments, releases approved loans',
-  auditor: 'Confirms contributions and repayments like other officers, and verifies the year-end distribution before it’s finalized',
+  owner: 'Approves members, loans and expenses, waives penalties, approves the year-end distribution',
+  treasurer: 'Holds the cash, checks payments that come in, releases loans and records expenses',
 };
 
 function shortDate(iso: string | null) {

@@ -13,7 +13,6 @@ import { DashboardShell } from '@/features/dashboard/DashboardShell';
 import { DashboardHeader } from '@/components/shared/DashboardHeader';
 import { OwnerDashboard, OwnerHero } from '@/features/dashboard/OwnerDashboard';
 import { TreasurerDashboard, TreasurerHero } from '@/features/dashboard/TreasurerDashboard';
-import { AuditorDashboard, AuditorHero } from '@/features/dashboard/AuditorDashboard';
 import { MemberDashboard, MemberHero } from '@/features/dashboard/MemberDashboard';
 import { semantic } from '@/theme/colors';
 import { onBandText } from '@/components/shared/DashboardBand';
@@ -23,10 +22,9 @@ import { HandoverBanner } from '@/components/shared/HandoverBanner';
 const OFFICER_VIEWS = {
   owner: { Hero: OwnerHero, Body: OwnerDashboard },
   treasurer: { Hero: TreasurerHero, Body: TreasurerDashboard },
-  auditor: { Hero: AuditorHero, Body: AuditorDashboard },
 } as const;
 
-const ROLE_LABEL: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', auditor: 'Auditor', member: 'Member' };
+const ROLE_LABEL: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', member: 'Member' };
 
 function Centered({ children }: { children: React.ReactNode }) {
   return (
@@ -87,7 +85,6 @@ export default function GroupDashboard() {
     setSlide(v === 'member' ? 'right' : 'left');
     set(v);
   };
-  const [auditorView, setAuditorView] = useState<'officer' | 'member'>('officer');
 
   // The groups list is loaded once at sign-in; re-read it on opening a group
   // so a suspension (or reinstatement) since then shows straight away.
@@ -159,7 +156,7 @@ export default function GroupDashboard() {
     );
   }
 
-  const officerView = role === 'owner' ? ownerView : role === 'treasurer' ? treasurerView : role === 'auditor' ? auditorView : 'member';
+  const officerView = role === 'owner' ? ownerView : role === 'treasurer' ? treasurerView : 'member';
   const slideIn = slide === 'right' ? FadeInRight.duration(260) : slide === 'left' ? FadeInLeft.duration(260) : undefined;
   const { Hero, Body } = officerView === 'officer' && role !== 'member'
     ? OFFICER_VIEWS[role]
@@ -180,11 +177,6 @@ export default function GroupDashboard() {
           {role === 'owner' && (
             <View style={{ paddingBottom: 2 }}>
               <RoleSwitch value={ownerView} onChange={switchTo(setOwnerView)} officerLabel="Organizer" />
-            </View>
-          )}
-          {role === 'auditor' && (
-            <View style={{ paddingBottom: 2 }}>
-              <RoleSwitch value={auditorView} onChange={switchTo(setAuditorView)} officerLabel="Auditor" />
             </View>
           )}
         </>

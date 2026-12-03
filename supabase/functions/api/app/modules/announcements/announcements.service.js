@@ -66,7 +66,7 @@ async function resolveAudienceMemberIds(groupId, audience, excludeMemberId) {
     return unpaid.map((m) => m.member_id).filter((id) => id !== excludeMemberId);
   }
   let q = supabase.from('memberships').select('member_id, role').eq('group_id', groupId).eq('status', 'active');
-  if (audience === 'officers') q = q.in('role', ['owner', 'treasurer', 'auditor']);
+  if (audience === 'officers') q = q.in('role', ['owner', 'treasurer']);
   const { data, error } = await q;
   if (error) throw error;
   return data.map((m) => m.member_id).filter((id) => id !== excludeMemberId);

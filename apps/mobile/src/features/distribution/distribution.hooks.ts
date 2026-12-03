@@ -25,8 +25,6 @@ import {
   getDistributionReadiness,
   getLedgerCheck,
   getDistributionEstimate,
-  verifyDistribution,
-  unverifyDistribution,
   returnDistribution,
   finalizeDistribution,
   cancelDistribution,
@@ -88,7 +86,7 @@ export function useDistributionEstimate(groupId: string, enabled: boolean) {
   ] : null);
 }
 
-/** Treasurer: send the draft to the Auditor. */
+/** Treasurer: send the draft to the Organizer to approve. */
 export function useSubmitDistribution(groupId: string) {
   return useAction((id: string) => submitDistribution(groupId, id));
 }
@@ -106,18 +104,9 @@ export function useDistributionReadiness(groupId: string, enabled: boolean) {
   ] : null);
 }
 
-/** Auditor: verify a previewed distribution before the Owner can finalize it. */
-export function useVerifyDistribution(groupId: string) {
-  return useAction((id: string, notes?: string) => verifyDistribution(groupId, id, notes));
-}
-
 /** finalize(id) — returns the finalized detail, or sets error.status 409 if the fund moved. */
 export function useFinalizeDistribution(groupId: string) {
   return useAction((id: string) => finalizeDistribution(groupId, id));
-}
-
-export function useUnverifyDistribution(groupId: string) {
-  return useAction((id: string) => unverifyDistribution(groupId, id));
 }
 
 export function useReturnDistribution(groupId: string) {

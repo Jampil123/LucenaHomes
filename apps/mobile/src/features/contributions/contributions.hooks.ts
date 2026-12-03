@@ -13,20 +13,14 @@
  *   const res = await submit({ cycle_id, amount: toAmountString(input)!, payment_method, proof_url });
  *   if (res) refetch?.();
  *
- *   // Approve / reject (officer) — call refetch after to refresh the list
- *   const { run: approve, loading, error } = useApproveContribution(groupId);
- *   const ok = await approve(contributionId);   // error.status / error.message on SoD violation
+ * Submitting posts right away (migration 0082) — there's no approve step.
  */
 import { useCallback } from 'react';
 import { useQuery, useAction } from '../../hooks/useApi';
 import {
   listContributions,
   submitContribution,
-  approveContribution,
-  confirmContribution,
-  verifyContribution,
   disputeContribution,
-  rejectContribution,
   type ContributionFilters,
   type SubmitContributionInput,
 } from '../../api/contributions';
@@ -47,24 +41,6 @@ export function useContributions(groupId: string, filters: ContributionFilters =
 
 export function useSubmitContribution(groupId: string) {
   return useAction((input: SubmitContributionInput) => submitContribution(groupId, input));
-}
-
-export function useApproveContribution(groupId: string) {
-  return useAction((contributionId: string) => approveContribution(groupId, contributionId));
-}
-
-export function useRejectContribution(groupId: string) {
-  return useAction((contributionId: string, reason?: string) =>
-    rejectContribution(groupId, contributionId, reason),
-  );
-}
-
-export function useConfirmContribution(groupId: string) {
-  return useAction((contributionId: string) => confirmContribution(groupId, contributionId));
-}
-
-export function useVerifyContribution(groupId: string) {
-  return useAction((contributionId: string) => verifyContribution(groupId, contributionId));
 }
 
 export function useDisputeContribution(groupId: string) {

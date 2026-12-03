@@ -9,66 +9,49 @@ import type { GroupRole } from '@/constants/roles';
 
 /**
  * What the signed-in person's role can and can't do in this group — the
- * sign-off rules (migration 0075) in plain words, so nobody wonders why a
+ * two-officer rules (migration 0082) in plain words, so nobody wonders why a
  * button isn't there for their own money.
  */
 const GUIDE: Record<GroupRole, { title: string; can: string[]; cant: string[] }> = {
   member: {
     title: 'Member',
     can: [
-      'Pay your contributions and loan repayments, with proof',
+      'Pay your contributions and loan repayments — they post right away',
       'Request a loan for yourself or one of your heads',
-      'See the group ledger and your own records',
-      'Tell the Auditor when cash recorded for you isn’t right',
+      'See the group ledger, group expenses and your own records',
+      'Tell the officers when cash recorded for you isn’t right',
     ],
     cant: [
-      'Approve, confirm or verify anything',
+      'Approve or release anything',
       'See other members’ proofs',
     ],
   },
   treasurer: {
     title: 'Treasurer',
     can: [
-      'Confirm that members’ money arrived',
-      'Record cash handed to you (the Auditor still verifies it)',
-      'Release approved loans',
-      'Decide the Organizer’s own loan requests',
+      'Check every payment that comes in, and request a correction if one never arrived',
+      'Record cash handed to you — it posts right away',
+      'Release approved loans and withdrawals',
+      'Decide the Organizer’s own loans, penalties and corrections',
     ],
     cant: [
-      'Post anything to the ledger on your own — the Auditor verifies first',
-      'Confirm your own contributions or repayments (the Organizer does)',
-      'Release your own loan (the Organizer does)',
       'Decide members’ loans (the Organizer does)',
+      'Approve a correction you requested',
+      'Change or delete anything already in the ledger',
     ],
   },
   owner: {
     title: 'Organizer',
     can: [
       'Decide loans and approve new members',
+      'Approve corrections, expenses and the year-end distribution',
       'Set up cycles, penalties and the payment channel',
-      'Finalize reversals and the year-end distribution',
-      'Step in when an officer can’t sign off their own records',
-      'Resolve or dismiss the Auditor’s flags and findings',
+      'Appoint or remove the Treasurer',
     ],
     cant: [
-      'Decide your own loan (the Treasurer does)',
-      'Confirm or verify your own contributions',
+      'Decide your own loan, penalty or correction (the Treasurer does)',
+      'Release money — the Treasurer holds the cash',
       'Change or delete anything already in the ledger',
-    ],
-  },
-  auditor: {
-    title: 'Auditor',
-    can: [
-      'Verify records — your verification is what posts them to the ledger',
-      'Review officers’ loans before any money moves',
-      'Flag records and submit findings to the Organizer',
-      'See the full audit trail and export reports',
-    ],
-    cant: [
-      'Edit or delete any record or audit entry',
-      'Verify your own money, or anything you recorded (the Organizer does)',
-      'Decide loans or release money',
-      'Close your own flags or findings — only the Organizer can',
     ],
   },
 };
@@ -94,14 +77,14 @@ export default function RoleGuide() {
   const g = GUIDE[(role ?? 'member') as GroupRole];
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: semantic.background }} edges={[]}>
-      <BandHeader title={`As ${g.title === 'Auditor' || g.title === 'Organizer' ? 'an' : 'a'} ${g.title}`} />
+      <BandHeader title={`As ${g.title === 'Organizer' ? 'an' : 'a'} ${g.title}`} />
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 32 }}>
         <Text style={{ fontSize: 15, fontFamily: 'Poppins_600SemiBold', color: semantic.textPrimary, marginBottom: 9 }}>You can</Text>
         <List items={g.can} good />
         <Text style={{ fontSize: 15, fontFamily: 'Poppins_600SemiBold', color: semantic.textPrimary, marginTop: 22, marginBottom: 9 }}>You can’t</Text>
         <List items={g.cant} good={false} />
         <Text variant="caption" color="secondary" style={{ marginTop: 14, lineHeight: 17, paddingHorizontal: 4 }}>
-          Every record needs two different people before it reaches the ledger, and nobody signs off their own money.
+          Payments go in straight away. Money only goes out when one officer decides and the other releases it, and nobody approves their own.
         </Text>
       </ScrollView>
     </SafeAreaView>

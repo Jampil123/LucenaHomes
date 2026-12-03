@@ -5,7 +5,7 @@
  *
  * Deliberately has no actions: the System Administrator observes groups but
  * never approves their contributions or loans — that stays with each
- * group's officers (Owner / Treasurer / Auditor).
+ * group's officers (Organizer / Treasurer).
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';

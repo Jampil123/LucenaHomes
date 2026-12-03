@@ -11,7 +11,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useQuery } from '@/hooks/useApi';
 import { listMemberDirectory } from '@/api/groups';
 
-const ROLE_LABEL: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', auditor: 'Auditor' };
+const ROLE_LABEL: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer' };
 
 export default function AllMembers() {
   const { groupId } = useLocalSearchParams<{ groupId: string }>();

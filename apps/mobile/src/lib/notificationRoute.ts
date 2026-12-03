@@ -11,21 +11,17 @@ type Route = { pathname: string; params?: Record<string, string> };
 
 // Screens under /(app)/[groupId]/…, by notification type.
 const GROUP_SCREEN: Record<string, string> = {
-  // officer to-dos: the role-aware sign-off queue
-  'contribution.to_confirm': 'signoffs',
-  'contribution.to_verify': 'signoffs',
-  'loan.repayment_to_confirm': 'signoffs',
-  'loan.repayment_to_verify': 'signoffs',
-  'loan.to_review': 'signoffs',
+  // officer to-dos: releases and corrections wait in the sign-off queue
   'loan.to_release': 'signoffs',
-  'loan.release_to_verify': 'signoffs',
   'withdrawal.to_release': 'signoffs',
-  'withdrawal.to_verify': 'signoffs',
-  'loan.sent_back': 'loans/decisions',
-  'penalty.to_review': 'penalties',
-  'reversal.to_verify': 'signoffs',
   'reversal.to_approve': 'signoffs',
   'reversal.rejected': 'reports/group-ledger',
+  'penalty.to_review': 'penalties',
+  // the Treasurer's check on money that already posted
+  'contribution.received': 'contributions/confirm',
+  'contribution.disputed': 'contributions/confirm',
+  'loan.repayment_to_check': 'loans/record-repayment',
+  'loan.repayment_disputed': 'loans/record-repayment',
 
   // cash an officer recorded for the member
   'contribution.walk_in_recorded': 'recorded-for-me',
@@ -69,11 +65,6 @@ const GROUP_SCREEN: Record<string, string> = {
   'withdrawal.verified': 'reports',
   'direct_message': 'messages',
 
-  // oversight
-  'audit.flagged': 'audit/flags',
-  'audit.flag_closed': 'audit/flags',
-  'audit.finding': 'audit/findings',
-  'audit.proof_requested': 'proofs',
 };
 
 export function routeForNotification(n: NotificationTarget): Route | null {

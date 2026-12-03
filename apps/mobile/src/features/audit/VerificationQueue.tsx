@@ -1,41 +1,29 @@
 /**
- * features/audit/VerificationQueue.tsx
- * ----------------------------------------------------------------------------
  * Everything waiting on the signed-in officer's sign-off (features/signoff),
- * oldest first: who, what, when, how much, and whether the record matches its
- * proof. Tap a row for the full comparison and the Approve / Reject step
- * (app/(app)/[groupId]/verify/[key].tsx). The officer's own records show
- * locked at the bottom, with who they're routed to.
+ * oldest first: loans and withdrawals to release, corrections to approve. Tap
+ * a row for the details and the step (app/(app)/[groupId]/verify/[key].tsx).
+ * The officer's own records show locked at the bottom, with who they're
+ * routed to.
  */
 import { View, Pressable, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
-import { ArrowDown, ArrowUp, Undo2, Lock } from 'lucide-react-native';
+import { ArrowUp, Undo2, Lock } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { semantic, intent, shadowToken } from '@/theme/colors';
 import { formatPeso } from '@/lib/money';
 import { whenLabel } from '@/features/auditlog/AuditTimeline';
-import { useSignoffQueue, ROLE_NAME, type SignoffItem } from '@/features/signoff/signoff';
-import { compareToProof, matchLabel } from '@/features/signoff/proofMatch';
+import { useSignoffQueue, roleName, type SignoffItem } from '@/features/signoff/signoff';
 
-// "Contribution, recorded" — the verb for where the record is in its life.
+// "Loan release, approved" — the verb for where the record is in its life.
 const VERB: Record<SignoffItem['action'], string> = {
-  confirm: 'submitted',
-  verify: 'recorded',
-  review: 'approved',
   release: 'approved',
-  verify_release: 'recorded',
-  approve: 'verified',
+  approve: 'requested',
 };
 
-// Non-money steps get a plain pill instead of a proof match.
-const STEP_PILL: Partial<Record<SignoffItem['action'], string>> = {
-  review: 'Review before release',
+const STEP_PILL: Record<SignoffItem['action'], string> = {
   release: 'Ready to release',
+  approve: 'Waiting for your approval',
 };
-
-export function itemMatch(i: SignoffItem) {
-  return compareToProof({ amount: i.amount, reference: i.reference, recordedAt: i.recordedAt, payer: i.name }, i.reading, !!i.proofUrl);
-}
 
 export type PillTone = 'good' | 'bad' | 'muted';
 
@@ -51,13 +39,11 @@ function Pill({ text, tone }: { text: string; tone: PillTone }) {
 
 export function signoffIcon(i: SignoffItem) {
   if (i.kind === 'reversal') return { Icon: Undo2, tone: intent.warning };
-  if (i.kind === 'loan') return { Icon: ArrowUp, tone: intent.danger };
-  return { Icon: ArrowDown, tone: intent.success };
+  return { Icon: ArrowUp, tone: intent.danger };
 }
 
-export function signoffPill(i: SignoffItem): { text: string; tone: PillTone } | null {
-  if (i.kind === 'contribution' || i.kind === 'repayment') return matchLabel(itemMatch(i));
-  return STEP_PILL[i.action] ? { text: STEP_PILL[i.action]!, tone: 'muted' } : null;
+export function signoffPill(i: SignoffItem): { text: string; tone: PillTone } {
+  return { text: STEP_PILL[i.action], tone: 'muted' };
 }
 
 export const signoffSub = (i: SignoffItem) => `${i.label}, ${VERB[i.action]}`;
@@ -144,7 +130,7 @@ function OwnRow({ i, last }: { i: SignoffItem; last: boolean }) {
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ fontSize: 14, fontFamily: 'Poppins_600SemiBold', color: semantic.textPrimary }}>Your own {i.label.toLowerCase()}</Text>
         <Text style={{ fontSize: 11.5, lineHeight: 16, color: semantic.textSecondary }}>
-          Routed to {i.holder ? `${i.holder} (${ROLE_NAME[i.role]})` : `the ${ROLE_NAME[i.role]}`}
+          Routed to {i.holder ? `${i.holder} (${roleName(i.role)})` : `the ${roleName(i.role)}`}
         </Text>
       </View>
       {i.amount !== null ? <Text style={{ fontSize: 14, fontFamily: 'Poppins_700Bold', color: semantic.textSecondary }}>{formatPeso(i.amount)}</Text> : null}
@@ -157,8 +143,7 @@ export function VerificationQueue({ groupId }: { groupId: string }) {
   const queue = useSignoffQueue(groupId);
   const mine = queue.mine;
   const own = queue.own;
-  const verifiedByMe = queue.verifiedByMe;
-  const othersWaiting = queue.items.filter((i) => !i.mine && !i.own && !i.verifiedByMe).length;
+  const othersWaiting = queue.items.filter((i) => !i.mine && !i.own).length;
 
   const open = (i: SignoffItem) => router.push({ pathname: '/(app)/[groupId]/verify/[key]' as any, params: { groupId, key: i.key } });
 
@@ -176,25 +161,6 @@ export function VerificationQueue({ groupId }: { groupId: string }) {
           </>
         )}
       </View>
-      {verifiedByMe.length > 0 ? (
-        <>
-          <Text variant="overline" color="muted" style={{ marginTop: 18, marginBottom: 2, paddingHorizontal: 4 }}>Verified by you · waiting for the Organizer</Text>
-          <View style={[{ backgroundColor: semantic.card, borderRadius: 20, marginTop: 8, overflow: 'hidden' }, shadowToken.soft]}>
-            {verifiedByMe.map((i, idx) => (
-              <QueueRow
-                key={i.key}
-                Icon={Undo2}
-                tone={intent.info}
-                title={i.name}
-                lines={['Tap to review or undo your verification', whenLabel(i.since)]}
-                amount={i.amount !== null ? formatPeso(i.amount) : null}
-                last={idx === verifiedByMe.length - 1}
-                onPress={() => router.push({ pathname: '/(app)/[groupId]/ledger/[entryId]' as any, params: { groupId, entryId: i.entryId! } })}
-              />
-            ))}
-          </View>
-        </>
-      ) : null}
       {othersWaiting > 0 ? (
         <Text variant="caption" color="secondary" style={{ marginTop: 10, paddingHorizontal: 4 }}>
           {othersWaiting} more waiting on other officers.

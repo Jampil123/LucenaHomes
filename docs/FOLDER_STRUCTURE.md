@@ -6,7 +6,7 @@
 
 ## What Is KapitPondo?
 
-KapitPondo is a **cooperative savings and contribution management system**. It lets members pool money into a group fund, track contributions per cycle, apply for loans from the fund, and distribute year-end dividends. Officers (owner, treasurer, auditor) manage approvals; a system admin handles identity verification at the platform level.
+KapitPondo is a **cooperative savings and contribution management system**. It lets members pool money into a group fund, track contributions per cycle, apply for loans from the fund, and distribute year-end dividends. Officers (owner/Organizer and treasurer) manage approvals; a system admin handles identity verification at the platform level.
 
 ---
 
@@ -276,10 +276,10 @@ Join a group by its fund code. Body: `{ fund_code }`. Creates a pending membersh
 **`GET /api/groups`** — `requireAuth`
 List all groups the caller belongs to (active or pending). Returns `{ groups }` with role + group data.
 
-**`GET /api/groups/:groupId`** — `requireAuth` + `requireGroupRole(['member','treasurer','auditor','owner'])`
+**`GET /api/groups/:groupId`** — `requireAuth` + `requireGroupRole(['member','treasurer','owner'])`
 Get a single group's details.
 
-**`GET /api/groups/:groupId/members/pending`** — `requireGroupRole(['owner','treasurer','auditor'])`
+**`GET /api/groups/:groupId/members/pending`** — `requireGroupRole(['owner','treasurer'])`
 List pending membership requests for a group.
 
 **`PATCH /api/groups/:groupId/members/:memberId/approve`** — `requireGroupRole(['owner','treasurer'])`
@@ -288,11 +288,11 @@ Approve a pending membership.
 **`PATCH /api/groups/:groupId/members/:memberId/reject`** — `requireGroupRole(['owner','treasurer'])`
 Reject (delete) a pending membership.
 
-**`GET /api/groups/:groupId/members`** — `requireGroupRole(['owner','treasurer','auditor'])`
+**`GET /api/groups/:groupId/members`** — `requireGroupRole(['owner','treasurer'])`
 List all active members of a group.
 
 **`PATCH /api/groups/:groupId/members/:memberId/role`** — `requireGroupRole(['owner'])`
-Promote or demote a member. Body: `{ role }` — one of `member`, `treasurer`, `auditor`.
+Promote or demote a member. Body: `{ role }` — one of `member`, `treasurer`.
 
 **`DELETE /api/groups/:groupId/members/:memberId`** — `requireGroupRole(['owner'])`
 Remove an active member (sets status to `exited`).
@@ -310,14 +310,14 @@ Remove an active member (sets status to `exited`).
 **`POST /api/groups/:groupId/join`** — `requireAuth`
 Request to join. Requires `req.member.verification_status === 'verified'`. Creates pending membership.
 
-**`GET /api/groups/:groupId/memberships`** — `requireGroupRole(['treasurer','auditor','owner'])`
+**`GET /api/groups/:groupId/memberships`** — `requireGroupRole(['treasurer','owner'])`
 List memberships in a group. Optional `?status=` filter.
 
 **`POST /api/groups/:groupId/memberships/:id/approve`** — `requireGroupRole(['owner','treasurer'])`
 Approve a pending member. Sets `status: active`, records `approved_by`.
 
 **`PATCH /api/groups/:groupId/memberships/:id/role`** — `requireGroupRole(['owner'])`
-Assign a role. Allowed values: `member`, `treasurer`, `auditor`, `owner`.
+Assign a role. Allowed values: `member`, `treasurer` (the Organizer role moves only by hand-over).
 
 ---
 
@@ -326,7 +326,7 @@ Assign a role. Allowed values: `member`, `treasurer`, `auditor`, `owner`.
 **`POST /api/groups/:groupId/cycles`** — `requireGroupRole(['owner','treasurer'])`
 Create a contribution cycle. Body: `{ name, contribution_amount, start_date, frequency?, penalty_amount?, penalty_type?, end_date? }`. Default frequency: `monthly`, penalty type: `fixed`. Created in `draft` status.
 
-**`GET /api/groups/:groupId/cycles`** — `requireGroupRole(['member','treasurer','auditor','owner'])`
+**`GET /api/groups/:groupId/cycles`** — `requireGroupRole(['member','treasurer','owner'])`
 List all cycles for the group (descending by start date).
 
 **`POST /api/groups/:groupId/cycles/:id/activate`** — `requireGroupRole(['owner','treasurer'])`
@@ -339,17 +339,11 @@ Close an active cycle. Calls SQL RPC `close_cycle(p_cycle_id)`.
 
 ### Module: `contributions` — `/api`
 
-**`POST /api/groups/:groupId/contributions`** — `requireGroupRole(['member','treasurer','auditor','owner'])`
-Submit a contribution. Body: `{ cycle_id, amount, payment_method?, proof_url?, external_reference? }`. Created with `status: submitted`.
+**`POST /api/groups/:groupId/contributions`** — `requireGroupRole(['member','treasurer','owner'])`
+Submit a contribution. Body: `{ cycle_id, amount, payment_method?, proof_url?, external_reference? }`. Posts to the ledger right away (`status: approved`, migration 0082).
 
 **`GET /api/groups/:groupId/contributions`** — `requireGroupRole(all roles)`
 List contributions. Members see only their own (`membership_id` filter). Officers see all. Optional `?status=` and `?cycle_id=` filters.
-
-**`POST /api/groups/:groupId/contributions/:id/approve`** — `requireGroupRole(['treasurer','auditor','owner'])`
-Approve a contribution. Guard: approver cannot be the recorder (segregation of duties). Calls SQL RPC `approve_contribution(p_contribution_id, p_approver_id)` which posts a ledger entry.
-
-**`POST /api/groups/:groupId/contributions/:id/reject`** — `requireGroupRole(['treasurer','auditor','owner'])`
-Reject a contribution. Sets `status: rejected`.
 
 ---
 
@@ -364,7 +358,7 @@ List loans. Members see only their own. Officers see all. Optional `?status=` fi
 **`GET /api/groups/:groupId/loans/:id`** — `requireGroupRole(all roles)`
 Get a single loan + its payments. Members can only see their own.
 
-**`GET /api/groups/:groupId/liquidity`** — `requireGroupRole(['treasurer','auditor','owner'])`
+**`GET /api/groups/:groupId/liquidity`** — `requireGroupRole(['treasurer','owner'])`
 Check available fund cash. Calls SQL RPC `group_available_cash(p_group_id)`.
 
 **`POST /api/groups/:groupId/loans/:id/approve`** — `requireGroupRole(['treasurer','owner'])`
@@ -402,10 +396,10 @@ Cancel a previewed distribution (so it can be re-run).
 
 ### Module: `reporting` — `/api`
 
-**`GET /api/groups/:groupId/reports/summary`** — `requireGroupRole(['treasurer','auditor','owner'])`
+**`GET /api/groups/:groupId/reports/summary`** — `requireGroupRole(['treasurer','owner'])`
 Group financial summary.
 
-**`GET /api/groups/:groupId/reports/member-balances`** — `requireGroupRole(['treasurer','auditor','owner'])`
+**`GET /api/groups/:groupId/reports/member-balances`** — `requireGroupRole(['treasurer','owner'])`
 Per-member balances across the group.
 
 **`GET /api/groups/:groupId/reports/ledger`** — `requireGroupRole(all roles)`
@@ -472,7 +466,7 @@ Recent platform-wide ledger activity. Optional `?limit=` (default 50).
 |---|---|
 | `member_verification_status` | `unverified`, `pending`, `verified`, `rejected` |
 | `group_status` | `active`, `archived` |
-| `membership_role` | `owner`, `treasurer`, `auditor`, `member` |
+| `membership_role` | `owner`, `treasurer`, `member` |
 | `membership_status` | `pending`, `active`, `suspended`, `exited` |
 | `cycle_status` | `draft`, `active`, `closed` |
 | `contribution_status` | `pending`, `submitted`, `approved`, `rejected` |
@@ -562,7 +556,6 @@ EXPO_PUBLIC_API_URL=<production-api-url>   # used in prod builds only
 | Role | Scope | Capabilities |
 |---|---|---|
 | `member` | Per group | View own contributions, loans, balance; apply for loans; submit contributions |
-| `treasurer` | Per group | All member abilities + approve contributions/loans, manage cycles |
-| `auditor` | Per group | Read-only officer view of all group data; can approve/reject contributions |
-| `owner` | Per group | All officer abilities + manage roles, finalize distributions, reverse ledger entries |
+| `treasurer` | Per group | All member abilities + check incoming payments, release loans and payouts, record expenses, decide the Organizer's own loans/penalties/corrections |
+| `owner` | Per group | All member abilities + decide loans, approve members/expenses/corrections/year-end distribution, manage the Treasurer role |
 | `system_admin` | Platform | Identity verification queue; platform monitoring and audit feed |

@@ -17,7 +17,7 @@ import { uploadImage } from '@/lib/upload';
 import { parseApiDate } from '@/lib/cycle';
 import { buildContributionReference } from '@/lib/qrPh';
 import { useActiveGroup, useGroups } from '@/context/GroupContext';
-import { signoffRoles, progressSteps } from '@/features/signoff/signoff';
+import { progressSteps } from '@/features/signoff/signoff';
 import { useActiveCycle } from '@/features/cycles/cycles.hooks';
 import { useContributions, useSubmitContribution } from '@/features/contributions/contributions.hooks';
 import { availableCredit, buildTimeline } from '@/features/contributions/periods';
@@ -96,12 +96,9 @@ export default function Contribute() {
   const contribs = useContributions(groupId!, cycle?.id ? { cycle_id: cycle.id } : {});
   const submit = useSubmitContribution(groupId!);
   const officers = useQuery(() => listOfficers(groupId!), [groupId]);
-  // Both are needed: the Treasurer confirms receipt, the Auditor verifies and posts.
-  const missingOfficers = (['treasurer', 'auditor'] as const)
-    .filter((r) => !officers.data?.officers.some((o) => o.role === r))
-    .map((r) => (r === 'treasurer' ? 'Treasurer' : 'Auditor'));
-  const noOfficers = !officers.loading && missingOfficers.length > 0;
-  const noOfficersText = `This group has no ${missingOfficers.join(' or ')} yet. Contributions open once the Organizer appoints one.`;
+  // Someone has to receive the money: payments open once there's a Treasurer.
+  const noOfficers = !officers.loading && !officers.data?.officers.some((o) => o.role === 'treasurer');
+  const noOfficersText = 'This group has no Treasurer yet. Contributions open once the Organizer appoints one.';
 
   const rows = (contribs.data ?? []).filter((c: Contribution) => c.membership_id === membership?.id);
   const heads = membership?.heads ?? 1;
@@ -288,9 +285,9 @@ export default function Contribute() {
   if (receipt) {
     return (
       <SuccessView
-        heading={receipt.resubmitted ? 'Contribution resubmitted' : 'Contribution submitted'}
+        heading={receipt.resubmitted ? 'Contribution paid again' : 'Contribution posted'}
         amount={receipt.amount}
-        note="An officer will confirm it. You'll be notified once it's posted."
+        note="It's in the group ledger now. The Treasurer checks that it arrived."
         rows={contributionSuccessRows(receipt)}
         onClose={close}
         viewAllLabel="View my contributions"
@@ -458,7 +455,7 @@ export default function Contribute() {
             <>
               <SectionHead title="Progress" />
               <View style={{ gap: 4 }}>
-                {progressSteps(current, signoffRoles(membership?.role), 'Counts towards your capital and year-end share', shortDate).map((s, i, arr) => (
+                {progressSteps(current, 'Counts towards your capital and year-end share', shortDate).map((s, i, arr) => (
                   <View key={s.title} style={{ flexDirection: 'row', gap: 12 }}>
                     <View style={{ alignItems: 'center', width: 24 }}>
                       <View style={{

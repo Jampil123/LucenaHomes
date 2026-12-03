@@ -29,7 +29,7 @@ const TYPE_LABEL: Record<LedgerEntryType, string> = {
 };
 export const typeLabel = (t: string) => TYPE_LABEL[t as LedgerEntryType] ?? t;
 
-const ROLE: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', auditor: 'Auditor', member: 'Member' };
+const ROLE: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', member: 'Member' };
 
 const startOf = (iso: string) => new Date(`${iso}T00:00:00`).toISOString();
 const endOf = (iso: string) => new Date(new Date(`${iso}T00:00:00`).getTime() + 86400000).toISOString();

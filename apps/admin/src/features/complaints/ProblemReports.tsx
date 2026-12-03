@@ -145,7 +145,7 @@ export function ProblemReports() {
         <Landmark size={16} className="shrink-0 mt-0.5 text-brand-dark" />
         <span>
           <span className="font-semibold text-ink">Financial corrections stay with the fund group.</span>{' '}
-          Resolve money-related complaints as <span className="font-semibold">Referred to group officers</span> — the group's Owner, Treasurer and Auditor make corrections through their own workflow.
+          Resolve money-related complaints as <span className="font-semibold">Referred to group officers</span> — the group's Organizer and Treasurer make corrections through their own workflow.
         </span>
       </div>
 

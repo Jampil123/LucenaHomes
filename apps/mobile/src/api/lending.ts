@@ -24,7 +24,7 @@ import type { ProofReading } from './contributions';
 // 0041) — distinct from 'rejected', which is an Owner decision. 'defaulted' is
 // in the DB enum but no code path ever sets it — dead status, kept for parity.
 export type LoanStatus = 'pending' | 'approved' | 'active' | 'paid' | 'rejected' | 'cancelled' | 'defaulted';
-/** 'confirmed' = money confirmed as received, waiting for the verification that posts it (migration 0075). */
+/** Submitting posts right away (migration 0082), so new repayments land as 'paid'. 'submitted'/'confirmed' only appear on rows from before then. */
 export type LoanPaymentStatus = 'scheduled' | 'submitted' | 'confirmed' | 'approved' | 'paid' | 'late' | 'partial' | 'rejected';
 export type PaymentMethod = 'gcash' | 'cash' | 'bank_transfer' | 'other';
 
@@ -118,6 +118,8 @@ export interface LoanPayment {
   penalty_portion?: Money;
   due_date: string | null;
   paid_date: string | null;
+  /** The ledger entry this posted as — open it to request a correction. */
+  ledger_entry_id?: string | null;
   status: LoanPaymentStatus;
   payment_method: PaymentMethod | null;
   external_reference: string | null;
@@ -127,17 +129,17 @@ export interface LoanPayment {
   /** Set only when status is 'rejected'. */
   rejection_reason: string | null;
   created_at: string;
-  /** Bumped by rejectRepayment() — the only timestamp for "when was this returned". */
+  /** Last change, e.g. when a reversal sent it back to 'rejected'. */
   updated_at: string;
-  /** True when an officer recorded this on the borrower's behalf (cash/GCash received in person) rather than the borrower submitting it themselves. Still goes through the same submitted → different-officer-confirms flow — see confirm_loan_repayment (migration 0045). */
+  /** True when an officer recorded this on the borrower's behalf (cash/GCash received in person) rather than the borrower submitting it themselves. Posts the same way; the borrower is told. */
   is_walk_in: boolean;
   /** Raw member id of whoever recorded this — the borrower for a self-submission, or the officer for a walk-in. Null-safe: real column. */
   recorded_by: string | null;
   /** Who recorded this repayment (the member who submitted it, or the officer who recorded it directly). */
   recorder: { full_name: string } | null;
-  /** The different officer who confirmed/verified it (segregation of duties) — null while 'submitted'. */
+  /** Who verified it under the old two-step flow; null for anything posted since migration 0082. */
   verifier: { full_name: string } | null;
-  /** Step 1 of 2 (migration 0075): who confirmed the repayment arrived. */
+  /** Old two-step flow only: who confirmed the repayment arrived. */
   confirmed_by?: string | null;
   confirmed_at?: string | null;
   /** What the server read off the proof (0076); null until read. */
@@ -226,7 +228,7 @@ export function approveLoan(groupId: string, loanId: string, interestRate: numbe
   );
 }
 
-/** POST — release an approved loan (Treasurer, or the Organizer for the Treasurer's own). Cash goes out, loan -> active; the ledger posting waits for verifyLoanRelease(). */
+/** POST — the Treasurer releases an approved loan (their own included). Cash goes out, loan -> active, and the disbursement posts to the ledger. */
 export function disburseLoan(groupId: string, loanId: string) {
   return api.post<{ message: string; ledgerEntry: unknown }>(
     `/api/groups/${groupId}/loans/${loanId}/disburse`,
@@ -249,14 +251,10 @@ export interface SubmitRepaymentInput {
 }
 
 /**
- * POST — submit a repayment claim + proof. No money posts yet — a different
- * officer must confirmRepayment() it first. Either the borrower submitting
- * their own claim, or an officer recording one on the borrower's behalf
- * (server tags it is_walk_in based on whether the caller owns the loan) —
- * both go through the same confirm step. Mirrors the contribution
- * submit→approve flow; there's no instant-post path anymore (the old
- * recordRepayment/record_loan_repayment posted in one call with no real
- * second-person check — see migration 0045).
+ * POST — submit a repayment; it posts to the ledger right away (migration
+ * 0082). Either the borrower paying their own, or an officer recording one on
+ * the borrower's behalf (server tags it is_walk_in based on whether the
+ * caller owns the loan).
  */
 export function submitRepayment(groupId: string, loanId: string, input: SubmitRepaymentInput) {
   return api.post<{ message: string; payment: LoanPayment }>(
@@ -277,29 +275,6 @@ export async function checkDuplicateExternalReference(groupId: string, ref: stri
   return res.duplicate;
 }
 
-/** POST — the next step on a repayment: confirms a submitted one, or verifies (and posts) a confirmed one. */
-export function confirmRepayment(groupId: string, paymentId: string) {
-  return api.post<{ message: string; ledgerEntry: unknown }>(`/api/groups/${groupId}/repayments/${paymentId}/confirm`);
-}
-
-/** POST — reject a submitted repayment claim, with a reason (officers). */
-export function rejectRepayment(groupId: string, paymentId: string, reason?: string) {
-  return api.post<{ message: string; payment: LoanPayment }>(
-    `/api/groups/${groupId}/repayments/${paymentId}/reject`,
-    reason ? { reason } : undefined,
-  );
-}
-
-/** POST — step 1 on a repayment: the fund holder confirms it arrived. Posts nothing. */
-export function confirmRepaymentReceipt(groupId: string, paymentId: string) {
-  return api.post<{ message: string; payment: LoanPayment }>(`/api/groups/${groupId}/repayments/${paymentId}/confirm-receipt`);
-}
-
-/** POST — step 2 on a repayment: the independent check. Posts the credit and reduces the loan. */
-export function verifyRepayment(groupId: string, paymentId: string) {
-  return api.post<{ message: string; ledgerEntry: unknown }>(`/api/groups/${groupId}/repayments/${paymentId}/verify`);
-}
-
 /** POST — read (or re-read) a repayment's proof now. */
 export function readRepaymentProof(groupId: string, paymentId: string) {
   return api.post<{ reading: ProofReading | null }>(`/api/groups/${groupId}/repayments/${paymentId}/read-proof`);
@@ -310,12 +285,8 @@ export function disputeRepayment(groupId: string, paymentId: string, note?: stri
   return api.post<{ message: string }>(`/api/groups/${groupId}/repayments/${paymentId}/dispute`, note ? { note } : undefined);
 }
 
-/** POST — before-release review of an officer's loan: clear it, or send it back with a note. */
-export function reviewLoan(groupId: string, loanId: string, cleared: boolean, note?: string) {
-  return api.post<{ message: string; loan: Loan }>(`/api/groups/${groupId}/loans/${loanId}/review`, { cleared, note });
-}
 
-/** POST — verify a loan release. This is what posts the disbursement. */
-export function verifyLoanRelease(groupId: string, loanId: string) {
-  return api.post<{ message: string; ledgerEntry: unknown }>(`/api/groups/${groupId}/loans/${loanId}/verify-release`);
+/** "LN-0147" — loan numbers per group. */
+export function loanRef(loanNo: number) {
+  return `LN-${String(loanNo).padStart(4, '0')}`;
 }

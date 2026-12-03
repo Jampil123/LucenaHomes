@@ -2,16 +2,16 @@
  * features/auditlog/AuditTimeline.tsx
  * ----------------------------------------------------------------------------
  * Audit entries on a vertical rail: ring marker coloured by who acted
- * (Treasurer orange, Auditor teal, Organizer purple), time, what happened,
+ * (Treasurer orange, Organizer purple), time, what happened,
  * who, and a from > to chip.
- * Used by the Auditor and Organizer dashboards' Recent activity, the Organizer's
+ * Used by the Organizer dashboard's Recent activity, the Organizer's
  * Activity page and a flag's Entry history.
  */
 import { View, Pressable } from 'react-native';
 import { ChevronRight } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { semantic, intent } from '@/theme/colors';
-import { describe, ROLE_LABEL } from './describe';
+import { describe, roleLabel } from './describe';
 import type { AuditLogEntry } from '@/api/auditLog';
 
 /** "Today, 9:02 AM" / "Yesterday, 5:40 PM" / "Sep 24, 3:15 PM". */
@@ -28,7 +28,7 @@ export function whenLabel(iso: string) {
 
 // Organizer has no intent colour of its own — purple keeps the three officers apart at a glance.
 const ORGANIZER = '#7C5CD6';
-const ROLE_DOT: Record<string, string> = { treasurer: '#D9772B', auditor: intent.success.base, owner: ORGANIZER };
+const ROLE_DOT: Record<string, string> = { treasurer: '#D9772B', owner: ORGANIZER };
 
 export function AuditTimeline({ entries, onOpen, showReason }: { entries: AuditLogEntry[]; onOpen?: (e: AuditLogEntry) => void; showReason?: boolean }) {
   return (
@@ -48,7 +48,7 @@ export function AuditTimeline({ entries, onOpen, showReason }: { entries: AuditL
               <Text style={{ fontSize: 11, fontFamily: 'Poppins_500Medium', color: semantic.textMuted }}>{whenLabel(e.created_at)}</Text>
               <Text style={{ fontSize: 14, lineHeight: 19, fontFamily: 'Poppins_600SemiBold', color: semantic.textPrimary, marginTop: 1 }}>{d.title}</Text>
               <Text style={{ fontSize: 11.5, color: semantic.textSecondary, marginTop: 1 }} numberOfLines={1}>
-                {e.actor?.full_name ?? 'Someone'}{e.actor_role ? `, ${ROLE_LABEL[e.actor_role] ?? e.actor_role}` : ''}
+                {e.actor?.full_name ?? 'Someone'}{e.actor_role ? `, ${roleLabel(e.actor_role)}` : ''}
               </Text>
               {showReason && d.reason ? (
                 <Text style={{ fontSize: 11.5, color: intent.danger.text, marginTop: 2 }} numberOfLines={2}>Reason: {d.reason}</Text>

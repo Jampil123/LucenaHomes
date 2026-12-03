@@ -328,7 +328,7 @@ async function run() {
       members[i] = me.member;
       await api('GET /api/me/profile', 'GET', '/api/me/profile', t, undefined, emails[i]);
     }));
-    const [owner, treasurer, auditor] = tokens;
+    const [owner] = tokens;
 
     // 3. Organizer creates a group.
     const fundCode = `LT${Date.now().toString(36).toUpperCase()}`.slice(0, 12);
@@ -350,8 +350,8 @@ async function run() {
       pool(members.slice(1), OFFICER_CONCURRENCY, (m) =>
         api('PATCH members/:id/approve', 'PATCH', `${g}/members/${m.id}/approve`, owner, undefined, m.email)));
 
-    await phase('6. Organizer appoints Treasurer (user 02) and Auditor (user 03)', 2, () =>
-      pool([['treasurer', members[1]], ['auditor', members[2]]], 1, ([role, m]) =>
+    await phase('6. Organizer appoints the Treasurer (user 02)', 1, () =>
+      pool([['treasurer', members[1]]], 1, ([role, m]) =>
         api('PATCH members/:id/role', 'PATCH', `${g}/members/${m.id}/role`, owner, { role }, `${m.email} → ${role}`)));
 
     const AMOUNT = 100;
@@ -365,20 +365,14 @@ async function run() {
       if (r.cycle.status === 'draft') await api('POST cycles/:id/activate', 'POST', `${g}/cycles/${cycleId}/activate`, owner);
     }));
 
-    const payers = tokens.slice(3);
-    const sub = await phase(`8. ${payers.length} members pay their contribution at the same time`, payers.length, () =>
+    const payers = tokens.slice(2);
+    // Each payment posts to the ledger as it's submitted (migration 0082) — no confirm or verify step.
+    const sub = await phase(`8. ${payers.length} members pay their contribution at the same time (each posts right away)`, payers.length, () =>
       pool(payers, N, (t, i) => api('POST contributions', 'POST', `${g}/contributions`, t, {
         cycle_id: cycleId, amount: AMOUNT, payment_method: 'cash', external_reference: `LOAD-${Date.now()}-${i}`,
-      }, `${emails[i + 3]} ${peso(AMOUNT)}`)));
+      }, `${emails[i + 2]} ${peso(AMOUNT)}`)));
     const contribIds = sub.results.filter((r) => r?.contribution).map((r) => r.contribution.id);
 
-    await phase(`9. Treasurer confirms ${contribIds.length} payments (${OFFICER_CONCURRENCY} at a time)`, contribIds.length, () =>
-      pool(contribIds, OFFICER_CONCURRENCY, (id) =>
-        api('POST contributions/:id/confirm', 'POST', `${g}/contributions/${id}/confirm`, treasurer, undefined, id.slice(0, 8))));
-
-    await phase(`10. Auditor verifies ${contribIds.length} payments and posts them to the ledger`, contribIds.length, () =>
-      pool(contribIds, OFFICER_CONCURRENCY, (id) =>
-        api('POST contributions/:id/verify', 'POST', `${g}/contributions/${id}/verify`, auditor, undefined, id.slice(0, 8))));
 
     const memberReads = [
       ['GET /api/groups', '/api/groups'],
@@ -395,7 +389,7 @@ async function run() {
       ['GET members (officer)', `${g}/members`],
       ['GET reports/summary (officer)', `${g}/reports/summary`],
     ];
-    await phase(`11. ${N} users browse ${memberReads.length} screens, ${READ_ROUNDS} rounds each`, N, () =>
+    await phase(`9. ${N} users browse ${memberReads.length} screens, ${READ_ROUNDS} rounds each`, N, () =>
       pool(tokens, N, async (t, i) => {
         let failed = 0;
         for (let r = 0; r < READ_ROUNDS; r++) {
@@ -423,7 +417,7 @@ async function dbProof(groupId) {
   try {
     const [active, officers, contribs, verified] = await Promise.all([
       count(admin.from('memberships').select('id', { count: 'exact', head: true }).eq('group_id', groupId).eq('status', 'active')),
-      admin.from('memberships').select('role').eq('group_id', groupId).in('role', ['owner', 'treasurer', 'auditor']),
+      admin.from('memberships').select('role').eq('group_id', groupId).in('role', ['owner', 'treasurer']),
       count(admin.from('contributions').select('id', { count: 'exact', head: true }).eq('group_id', groupId)),
       count(admin.from('contributions').select('id', { count: 'exact', head: true }).eq('group_id', groupId).eq('status', 'approved')),
     ]);
@@ -453,7 +447,7 @@ async function report(totalMs, meta, proof) {
   out(bold('  KAPITPONDO LOAD TEST REPORT'));
   out(line);
   out(`  Date            ${new Date(meta.started).toLocaleString()}`);
-  out(`  Virtual users   ${N}  (Organizer, Treasurer, Auditor + ${N - 3} members)`);
+  out(`  Virtual users   ${N}  (Organizer, Treasurer + ${N - 2} members)`);
   out(`  API             ${API_BASE}`);
   out(`  Supabase        ${PROJECT_REF}`);
   out(`  Test group      ${meta.fundCode || '—'}  ${dim(meta.groupId || '')}`);
@@ -494,11 +488,11 @@ async function report(totalMs, meta, proof) {
     if (proof.error) out(red(`  Could not read proof: ${proof.error}`));
     else {
       const chk = (okay) => (okay ? green('✓') : red('✗'));
-      const payers = N - 3;
+      const payers = N - 2;
       out(`  ${chk(proof.activeMembers === N)} Active members in test group   ${proof.activeMembers} / ${N}`);
-      out(`  ${chk(['auditor', 'owner', 'treasurer'].every((x) => proof.officerRoles.includes(x)))} Officer roles                  ${proof.officerRoles.join(', ')}`);
+      out(`  ${chk(['owner', 'treasurer'].every((x) => proof.officerRoles.includes(x)))} Officer roles                  ${proof.officerRoles.join(', ')}`);
       out(`  ${chk(proof.contributions === payers)} Contributions recorded         ${proof.contributions} / ${payers}`);
-      out(`  ${chk(proof.contributionsPosted === payers)} Contributions verified/posted  ${proof.contributionsPosted} / ${payers}`);
+      out(`  ${chk(proof.contributionsPosted === payers)} Contributions posted           ${proof.contributionsPosted} / ${payers}`);
       out(`  ${chk(proof.ledgerEntries >= payers)} Ledger entries                 ${proof.ledgerEntries}`);
       out(`  ${chk(Math.abs(proof.ledgerTotal - payers * 100) < 0.01)} Ledger balance                 ${peso(proof.ledgerTotal)}  (expected ${peso(payers * 100)})`);
       out(`  ${chk(proof.testUsersWithPhone === 0)} Test users with a phone number ${proof.testUsersWithPhone}  (0 = no OTP possible)`);

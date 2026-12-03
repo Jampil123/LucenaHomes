@@ -13,7 +13,7 @@ const MAX_REMINDER_LEN = 500;
 
 // GET /api/groups/:groupId/announcements?limit=&before=<ISO>
 router.get('/groups/:groupId/announcements', requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']), // any active member reads
+  requireGroupRole(['member', 'treasurer', 'owner']), // any active member reads
   async (req, res, next) => {
     try {
       const announcements = await service.listAnnouncements({
@@ -71,7 +71,7 @@ router.post('/groups/:groupId/announcements', requireAuth,
 // the current period yet (drives the Treasurer's reminder audience preview
 // and the "unpaid" announcement audience).
 router.get('/groups/:groupId/members/unpaid', requireAuth,
-  requireGroupRole(['owner', 'treasurer', 'auditor']),
+  requireGroupRole(['owner', 'treasurer']),
   async (req, res, next) => {
     try {
       const members = await service.resolveUnpaidMembers(req.params.groupId);
@@ -82,9 +82,7 @@ router.get('/groups/:groupId/members/unpaid', requireAuth,
 
 // POST /api/groups/:groupId/members/remind  { message }
 // Sends a private reminder to every member who hasn't paid this period.
-// Owner/Treasurer only — collection is their duty (same gate as
-// recordRepayment/approveContribution's officer-money actions), not the
-// Auditor's.
+// Owner/Treasurer only — collection is their duty.
 router.post('/groups/:groupId/members/remind', requireAuth,
   requireGroupRole(['owner', 'treasurer']),
   async (req, res, next) => {

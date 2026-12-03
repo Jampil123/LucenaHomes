@@ -6,8 +6,8 @@ import service from './chatReads.service.js';
 import { isActiveMember } from '../directMessages/directMessages.service.js';
 const router = express.Router();
 
-const ANY_ROLE = ['member', 'treasurer', 'auditor', 'owner'];
-const OFFICER_ROLES = ['owner', 'treasurer', 'auditor'];
+const ANY_ROLE = ['member', 'treasurer', 'owner'];
+const OFFICER_ROLES = ['owner', 'treasurer'];
 const ROOMS = ['general', 'officers'];
 const DM = /^dm:([0-9a-f-]{36})$/;
 

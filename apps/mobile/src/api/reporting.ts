@@ -54,13 +54,13 @@ export interface LedgerFilters extends Record<string, string | number | undefine
   limit?: number;
 }
 
-/** GET — group financial summary (treasurer/auditor/owner). */
+/** GET — group financial summary (officers). */
 export async function getSummary(groupId: string) {
   const res = await api.get<{ summary: GroupSummary }>(`/api/groups/${groupId}/reports/summary`);
   return res.summary;
 }
 
-/** GET — per-member balances across the group (treasurer/auditor/owner). */
+/** GET — per-member balances across the group (officers). */
 export async function getMemberBalances(groupId: string) {
   const res = await api.get<{ balances: MemberBalance[] }>(
     `/api/groups/${groupId}/reports/member-balances`,

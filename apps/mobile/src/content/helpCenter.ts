@@ -14,7 +14,7 @@ export const HELP_SECTIONS: HelpSection[] = [
     items: [
       {
         q: 'What is KapitPondo?',
-        a: 'KapitPondo is a digital paluwagan / cooperative fund manager. It records and verifies money that moves outside the app — cash, bank, or e-wallet transfers — but never holds or moves funds itself. Every contribution, loan, or payout is a claim that must be backed by proof and explicitly approved by someone other than the person who recorded it.',
+        a: 'KapitPondo is a digital paluwagan / cooperative fund manager. It records money that moves outside the app — cash, bank, or e-wallet transfers — but never holds or moves funds itself. Payments are posted with their proof the moment they\'re sent, and money only goes out when one officer approves it and the other releases it.',
       },
       {
         q: 'How do I join a group?',
@@ -22,7 +22,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       },
       {
         q: 'What can I do before my identity is verified?',
-        a: 'You can join groups and contribute right away. Verification is only required to request a loan, create your own group, or be appointed Treasurer or Auditor — actions that carry more trust. Check the verification card at the top of Profile for your current status.',
+        a: 'You can join groups and contribute right away. Verification is only required to request a loan, create your own group, or be appointed Treasurer — actions that carry more trust. Check the verification card at the top of Profile for your current status.',
       },
     ],
   },
@@ -36,7 +36,7 @@ export const HELP_SECTIONS: HelpSection[] = [
           '2. On the home screen, tap + → Create Group. You become its Organizer.',
           '3. Share the group code with your members.',
           '4. Approve join requests as they come in.',
-          '5. Appoint a Treasurer and an Auditor.',
+          '5. Appoint a Treasurer.',
           '6. Set up and activate the first cycle so members can start paying.',
         ].join('\n'),
       },
@@ -49,8 +49,8 @@ export const HELP_SECTIONS: HelpSection[] = [
         a: "Join requests appear under pending actions on your Organizer dashboard. Approve or reject each one — a member can't contribute until they're approved.",
       },
       {
-        q: 'How do I appoint a Treasurer and an Auditor?',
-        a: 'From your dashboard, open Manage Officers and pick from your approved members. Both must be verified, and they must be two different people — the Treasurer records money, the Auditor checks it.',
+        q: 'How do I appoint a Treasurer?',
+        a: 'From your dashboard, open Manage Officers and pick from your approved members. The Treasurer must be verified and can\'t be you — the Treasurer holds the cash and releases money, and you approve it.',
       },
       {
         q: 'How do I set up a cycle?',
@@ -58,7 +58,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       },
       {
         q: 'What do I do while the cycle is running?',
-        a: "Watch your dashboard's pending actions: decide on loan requests, review penalties, and approve anything waiting on the Organizer. At the end of the cycle, prepare the year-end distribution, wait for the Auditor to verify it, then finalize and close the cycle.",
+        a: 'Watch your dashboard\'s pending actions: decide on loan requests, review penalties, and approve expenses and corrections. At the end of the cycle, check the year-end distribution the Treasurer prepares, approve it, then close the cycle.',
       },
     ],
   },
@@ -71,11 +71,11 @@ export const HELP_SECTIONS: HelpSection[] = [
       },
       {
         q: 'What counts as proof of a contribution?',
-        a: 'A photo of the receipt, bank transfer confirmation, or e-wallet (e.g. GCash) screenshot for the exact amount you paid. Your Treasurer records the posting from that proof, and your group\'s Auditor reviews and approves it before it counts toward your standing.',
+        a: 'A photo of the receipt, bank transfer confirmation, or e-wallet (e.g. GCash) screenshot for the exact amount you paid. It posts to the ledger as soon as you send it, and your Treasurer checks that the money arrived.',
       },
       {
-        q: 'Why does my contribution still say "Submitted" and not "Posted"?',
-        a: 'A contribution moves from Submitted to Approved (Posted) only after an Auditor reviews the proof — this is deliberate: the person recording a transaction is never the same person approving it.',
+        q: 'What if my payment is posted but the money never arrived?',
+        a: 'The Treasurer requests a correction and the Organizer approves it. Your contribution goes back to Rejected and you\'re asked to pay again. Both entries stay in the ledger so everyone can see what happened.',
       },
     ],
   },
@@ -97,11 +97,11 @@ export const HELP_SECTIONS: HelpSection[] = [
     items: [
       {
         q: 'What does each group role do?',
-        a: 'Organizer — governance, lending decisions, and finalizing cycles. Treasurer — records money movement (contributions, repayments, loan releases). Auditor — verifies and approves the Treasurer\'s postings and proofs. Member — joins, contributes, and requests or repays loans.',
+        a: 'Organizer — approves members, loans, expenses, corrections and the year-end distribution. Treasurer — holds the cash, checks payments that come in, releases loans and records expenses. Member — joins, contributes, and requests or repays loans.',
       },
       {
-        q: 'Why can\'t the Treasurer also approve their own postings?',
-        a: 'That\'s KapitPondo\'s core control rule: the person who records a transaction can never be the one who approves it. It\'s why Treasurer and Auditor are always different people in a healthy group.',
+        q: 'Why can\'t an officer approve their own loan or penalty?',
+        a: 'That\'s KapitPondo\'s core control rule: nobody approves anything of their own. The Organizer decides everyone\'s loans, and the Treasurer decides the Organizer\'s own.',
       },
     ],
   },
@@ -110,7 +110,7 @@ export const HELP_SECTIONS: HelpSection[] = [
     items: [
       {
         q: 'What does verifying my identity unlock?',
-        a: 'Requesting a loan, creating your own group, and being appointed Treasurer or Auditor. You can see your current status and what\'s still needed at the top of your Profile.',
+        a: 'Requesting a loan, creating your own group, and being appointed Treasurer. You can see your current status and what\'s still needed at the top of your Profile.',
       },
       {
         q: 'My ID or selfie photo won\'t display — what do I do?',

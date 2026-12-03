@@ -212,46 +212,32 @@ async function main() {
     pass('Owner created a cycle and activated it');
   } catch (err) { bail('Owner create and activate cycle', err); }
 
-  // ── Step 7: A submits contribution; B (treasurer) approves; verify ledger ──
+  // ── Step 7: A (owner) pays; it posts straight to the ledger (migration 0082) ──
 
   try {
     const { contribution: contribA } = await api(
       'POST', `/api/groups/${group.id}/contributions`, aTok,
       { cycle_id: cycle.id, amount: 500, payment_method: 'gcash' }
     );
-    console.log(`  A's contribution ID: ${contribA.id}`);
+    console.log(`  A's contribution ID: ${contribA.id}  |  status: ${contribA.status}`);
+    if (contribA.status !== 'approved' || !contribA.ledger_entry_id) {
+      throw new Error(`Expected the contribution to post on submit, got status ${contribA.status}`);
+    }
+    pass('Member A paid a contribution — posted to the ledger right away, no confirm/verify');
+  } catch (err) { bail('A submit contribution (posts on submit)', err); }
 
-    // B is treasurer and recorded_by ≠ B  →  segregation satisfied
-    const { ledgerEntry } = await api(
-      'POST', `/api/groups/${group.id}/contributions/${contribA.id}/approve`, bTok
-    );
-    if (!ledgerEntry) throw new Error('Approval returned no ledger entry');
-    console.log(`  Ledger entry from A's contribution: ${JSON.stringify(ledgerEntry)}`);
-
-    pass("Member A submitted contribution; Member B (treasurer) approved it — ledger entry created");
-  } catch (err) { bail("A submit contribution, B (treasurer) approve, verify ledger", err); }
-
-  // ── Step 8: B submits contribution; A (owner) approves ─────────────────────
-  // Segregation: B recorded it → approver must be someone else; A (owner) qualifies.
+  // ── Step 8: B (treasurer) pays their own share; it posts the same way ──────
 
   try {
     const { contribution: contribB } = await api(
       'POST', `/api/groups/${group.id}/contributions`, bTok,
       { cycle_id: cycle.id, amount: 1000, payment_method: 'gcash' }  // 2 heads × 500
     );
-    console.log(`  B's contribution ID: ${contribB.id}`);
+    if (contribB.status !== 'approved') throw new Error(`Expected status approved, got ${contribB.status}`);
+    pass("Member B (treasurer) paid their own contribution — posted right away");
+  } catch (err) { bail('B submit contribution (posts on submit)', err); }
 
-    // A is owner, and A ≠ B (the recorder) → segregation satisfied
-    await api(
-      'POST', `/api/groups/${group.id}/contributions/${contribB.id}/approve`, aTok
-    );
-    pass(
-      "Member B submitted contribution; Member A (owner) approved it " +
-      "(segregation: recorder B ≠ approver A)"
-    );
-  } catch (err) { bail("B submit contribution, A (owner) approve (segregation)", err); }
-
-  // ── Step 9: A applies for loan; B checks liquidity; B approves ─────────────
+  // ── Step 9: A (owner) applies for a loan; only B (treasurer) can decide it ─
 
   let loan;
   try {
@@ -263,37 +249,32 @@ async function main() {
     loan = applied;
     console.log(`  Loan ID: ${loan.id}  |  principal: ${loan.principal}`);
 
+    // The Organizer can't decide their own loan.
+    const selfRes = await fetch(`${API_BASE}/api/groups/${group.id}/loans/${loan.id}/approve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${aTok}` },
+      body: JSON.stringify({ interest_rate: 0.02 }),
+    });
+    if (selfRes.status !== 403) throw new Error(`Organizer approving their own loan returned ${selfRes.status}, expected 403`);
+
     const { available_cash } = await api('GET', `/api/groups/${group.id}/liquidity`, bTok);
     console.log(`  Available cash before approval: ${available_cash}`);
+    await api('POST', `/api/groups/${group.id}/loans/${loan.id}/approve`, bTok, { interest_rate: 0.02 });
+    pass(`Organizer's own loan: self-approval refused; Treasurer approved it (cash ${available_cash})`);
+  } catch (err) { bail("A apply loan, B (treasurer) decides it", err); }
 
-    // B's membership_id ≠ A's membership_id  →  no self-approval
-    await api(
-      'POST', `/api/groups/${group.id}/loans/${loan.id}/approve`, bTok,
-      { interest_rate: 0.02 }   // 2 % monthly
-    );
-    pass(
-      `Member A applied for loan (300); B checked liquidity (${available_cash}); ` +
-      `B (treasurer) approved at 2% monthly`
-    );
-  } catch (err) { bail("A apply loan, B check liquidity, B approve loan", err); }
-
-  // ── Step 10: B records repayment; A is the approver ────────────────────────
-  // Segregation: recorded_by = B → approver must differ; A's member.id is passed.
+  // ── Step 10: B releases the loan (posts), A repays (posts) ─────────────────
 
   try {
-    await api(
-      'POST', `/api/groups/${group.id}/loans/${loan.id}/repayments`, bTok,
-      {
-        amount: 106,                 // ≈ one monthly instalment at 2 %
-        payment_method: 'gcash',
-        approver_id: memberA.id,     // A ≠ B → satisfies SQL segregation check
-      }
+    const { ledgerEntry } = await api('POST', `/api/groups/${group.id}/loans/${loan.id}/disburse`, bTok);
+    if (!ledgerEntry) throw new Error('Release returned no ledger entry');
+    const { payment } = await api(
+      'POST', `/api/groups/${group.id}/loans/${loan.id}/repayments/submit`, aTok,
+      { amount: '106.00', payment_method: 'gcash', external_reference: `E2E-${Date.now()}` },
     );
-    pass(
-      "Member B (treasurer) recorded loan repayment with Member A as approver " +
-      "(segregation: recorder B ≠ approver A)"
-    );
-  } catch (err) { bail("B record loan repayment (A as approver)", err); }
+    if (payment.status !== 'paid') throw new Error(`Expected the repayment to post on submit, got ${payment.status}`);
+    pass('Treasurer released the loan (posted on release); the borrower repaid (posted on submit)');
+  } catch (err) { bail('B release loan, A repay', err); }
 
   // ── Step 12: Owner fetches group summary report and member balances ─────────
 

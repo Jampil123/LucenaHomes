@@ -29,7 +29,7 @@ router.post('/groups/:groupId/join', requireAuth, async (req, res, next) => {
 
 // List memberships in a group (officers only)
 router.get('/groups/:groupId/memberships', requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const memberships = await service.listMemberships({
@@ -65,7 +65,7 @@ router.patch('/groups/:groupId/memberships/:id/role', requireAuth,
     try {
       const { role } = req.body;
       // The Organizer role moves only through an accepted hand-over (POST /groups/:groupId/handover).
-      const allowed = ['member', 'treasurer', 'auditor'];
+      const allowed = ['member', 'treasurer'];
       if (!allowed.includes(role)) {
         return res.status(400).json({ error: 'Invalid role' });
       }

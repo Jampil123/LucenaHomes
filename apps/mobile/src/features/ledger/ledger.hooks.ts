@@ -3,16 +3,13 @@
  * ----------------------------------------------------------------------------
  * The ledger correction actions (M7). All sensitive — gate them tightly.
  *
- *   // Treasurer/Owner: initiate a reversal request (reason required)
+ *   // One officer requests a correction (reason required)
  *   const { run: initiate, error } = useInitiateReversal(groupId);
  *   await initiate(entryId, 'Duplicate of #1234');   // error.status 409 if already reversed/pending
  *
- *   // Auditor: verify or reject a pending request
- *   const { run: verify } = useVerifyReversal(groupId);
- *   const { run: reject } = useRejectReversal(groupId);
- *
- *   // Owner: finalize a verified request — this is what actually posts the entry
+ *   // The other officer approves or rejects it — approving posts the entry
  *   const { run: finalize } = useFinalizeReversal(groupId);
+ *   const { run: reject } = useRejectReversal(groupId);
  *
  *   // Owner/treasurer: manual adjustment (break-glass; show the reason)
  *   const { run: adjust } = usePostAdjustment(groupId);
@@ -24,7 +21,6 @@ import {
   getLedgerEntryDetail,
   initiateReversal,
   listReversalRequests,
-  verifyReversal,
   rejectReversal,
   finalizeReversal,
   postAdjustment,
@@ -34,16 +30,12 @@ import {
 
 export function useReversalRequests(groupId: string, status?: ReversalRequestStatus) {
   const fn = useCallback(() => listReversalRequests(groupId, status), [groupId, status]);
-  // Live, so a reversal the Treasurer sends shows up in an Auditor's open queue without a reload.
+  // Live, so a correction one officer requests shows up in the other's queue without a reload.
   return useQuery(fn, [groupId, status], { table: 'ledger_reversal_requests', filter: `group_id=eq.${groupId}` });
 }
 
 export function useInitiateReversal(groupId: string) {
   return useAction((entryId: string, reason: string) => initiateReversal(groupId, entryId, reason));
-}
-
-export function useVerifyReversal(groupId: string) {
-  return useAction((requestId: string, notes?: string) => verifyReversal(groupId, requestId, notes));
 }
 
 export function useRejectReversal(groupId: string) {

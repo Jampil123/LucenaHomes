@@ -55,7 +55,7 @@ export default function MyTransactions() {
   const ledger = useLedger(groupId!, { limit: 500 });
   const [category, setCategory] = useState<Category>('all');
 
-  // posted_by is the final approver (Auditor/Organizer); a Treasurer's own
+  // posted_by is whoever posted it (the payer, or the officer who recorded or released it); a Treasurer's own
   // sign-off is the confirmer on the source record, so match either.
   const mine = useMemo(
     () => (member ? (ledger.data ?? []).filter((e) => e.posted_by === member.id || e.confirmer?.id === member.id) : []),

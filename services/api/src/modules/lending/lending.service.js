@@ -236,26 +236,9 @@ async function approveLoan({ loanId, approverId, interestRate, approvedPrincipal
   return data;
 }
 
-// Before-release review of an officer's loan (migration 0075): clears it for
-// release, or sends it back to pending with the reviewer's note.
-async function reviewLoan({ loanId, reviewerId, cleared, note }) {
-  const { data, error } = await supabase.rpc('review_loan', {
-    p_loan_id: loanId, p_reviewer_id: reviewerId, p_cleared: cleared, p_note: note ?? null,
-  });
-  if (error) throw error;
-  return data;
-}
-
-// Verifying the release record is what posts the disbursement to the ledger.
-async function verifyLoanRelease({ loanId, verifierId }) {
-  const { data, error } = await supabase.rpc('verify_loan_release', { p_loan_id: loanId, p_verifier_id: verifierId });
-  if (error) throw error;
-  return data;
-}
-
-// Releases an approved loan: the cash goes out now, the ledger posting waits
-// for verification (verifyLoanRelease). The Treasurer releases, or the
-// Organizer when the Treasurer is the borrower — enforced in disburse_loan().
+// Releases an approved loan: the cash goes out and the disbursement posts to
+// the ledger in the same step (migration 0082). Only the Treasurer releases,
+// their own loan included — enforced in disburse_loan().
 async function disburseLoan({ loanId, disburserId }) {
   const { data, error } = await supabase.rpc('disburse_loan', {
     p_loan_id: loanId,
@@ -273,7 +256,7 @@ async function disburseLoan({ loanId, disburserId }) {
         groupId: loan.group_id,
         type: 'loan.disbursed',
         title: 'Loan released',
-        message: `Your loan of ${loan.outstanding_balance} has been released.`,
+        message: `Your loan of ${peso(loan.outstanding_balance)} has been released.`,
       });
     }
   }
@@ -281,11 +264,6 @@ async function disburseLoan({ loanId, disburserId }) {
   return data;
 }
 
-// A member's own claim, or an officer recording one on the borrower's
-// behalf (isWalkIn) — either way no money moves yet (see
-// submit_loan_repayment()). Confirmed later by a DIFFERENT officer via
-// confirmRepayment(), same "claim now, post on confirm" shape as a
-// member's own contribution submission.
 const peso = (n) => `₱${Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 // Late penalty still owed on a loan (0077's loan_penalty_owed — derived from
@@ -297,8 +275,8 @@ async function penaltyOwed(loanId) {
 }
 
 // What the borrower still owes: principal left plus the flat-rate interest
-// not yet posted — the same split verify_repayment() applies (0063). The late
-// penalty (0077) comes on top; verify_repayment() takes it first.
+// not yet posted — the same split post_repayment() applies (0063, 0082). The late
+// penalty (0077) comes on top; post_repayment() takes it first.
 function amountOwed(loan, payments) {
   const loanAmount = Number(loan.approved_principal ?? loan.principal ?? 0);
   const totalInterest = Number(loan.interest_rate) > 0 && loan.term_months > 0
@@ -348,7 +326,7 @@ async function submitRepayment(input) {
 }
 
 // Group-wide repayment list (across all the group's loans) — the officer's
-// "pending repayments to confirm" queue, and a member's own repayment
+// "Received" list, and a member's own repayment
 // history/status. loan_payments has no group_id of its own, so this joins
 // through loans (!inner so the .eq('loans.group_id', ...) filter actually
 // scopes the query instead of just embedding).
@@ -397,59 +375,18 @@ async function notifyRepaymentOutcome(loanId, { type, title, message }) {
   await notify({ memberId: membership.member_id, groupId: loan.group_id, type, title, message });
 }
 
-// Step 1 — the fund holder confirms the repayment arrived. Posts nothing.
-async function confirmRepayment({ paymentId, confirmerId }) {
-  const { data, error } = await supabase.rpc('confirm_repayment', { p_payment_id: paymentId, p_confirmer_id: confirmerId });
-  if (error) throw error;
-  await notifyRepaymentOutcome(data.loan_id, {
-    type: 'loan.repayment_received',
-    title: 'Payment received',
-    message: `Your ${peso(data.amount)} repayment was received and is waiting for verification.`,
-  });
-  return data;
-}
-
-// Step 2 — the independent check; posts the ledger credit and reduces the loan.
-async function verifyRepayment({ paymentId, verifierId }) {
-  const before = await getRepayment(paymentId);
-  const { data, error } = await supabase.rpc('verify_repayment', { p_payment_id: paymentId, p_verifier_id: verifierId });
-  if (error) throw error;
-  await notifyRepaymentOutcome(before.loan_id, {
-    type: 'loan.repayment_confirmed',
-    title: 'Repayment posted',
-    message: `Your ${peso(before.amount)} repayment was verified and posted.`,
-  });
-  return data;
-}
-
-// Walk-in repayment recorded by the person who'd confirm it: confirmed on recording.
-async function recordWalkInRepayment({ paymentId, recorderId }) {
-  const { data, error } = await supabase.rpc('record_walk_in_repayment', { p_payment_id: paymentId, p_recorder_id: recorderId });
+// Posts a just-submitted repayment: ledger credit, penalty/interest/principal
+// split, loan balance down (migration 0082). Nobody confirms or verifies it.
+async function postRepayment({ paymentId, actorId }) {
+  const { data, error } = await supabase.rpc('post_repayment', { p_payment_id: paymentId, p_actor_id: actorId });
   if (error) throw error;
   return data;
 }
 
-// Officer declines a submitted repayment claim (e.g. proof doesn't match).
-async function rejectRepayment({ paymentId, reason }) {
-  const { data, error } = await supabase
-    .from('loan_payments')
-    .update({ status: 'rejected', rejection_reason: reason ?? null, updated_at: new Date().toISOString() })
-    .eq('id', paymentId)
-    // Either step can send it back.
-    .in('status', ['submitted', 'confirmed'])
-    .select()
-    .maybeSingle();
+// A claim whose posting failed is removed so nothing is left half-recorded.
+async function discardRepayment(paymentId) {
+  const { error } = await supabase.from('loan_payments').delete().eq('id', paymentId).eq('status', 'submitted');
   if (error) throw error;
-
-  if (data) {
-    await notifyRepaymentOutcome(data.loan_id, {
-      type: 'loan.repayment_rejected',
-      title: 'Repayment rejected',
-      message: `Your repayment claim was rejected: ${reason}`,
-    });
-  }
-
-  return data;
 }
 
 // The borrower withdraws their own request — only while it's still 'pending'
@@ -507,16 +444,13 @@ module.exports = {
   checkEligibilityForMembership,
   cancelLoan,
   approveLoan,
-  reviewLoan,
   disburseLoan,
-  verifyLoanRelease,
   submitRepayment,
+  postRepayment,
+  discardRepayment,
   listRepayments,
   hasDuplicateExternalReference,
   getRepayment,
-  confirmRepayment,
-  verifyRepayment,
-  recordWalkInRepayment,
-  rejectRepayment,
+  notifyRepaymentOutcome,
   rejectLoan,
 };

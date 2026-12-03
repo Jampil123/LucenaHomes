@@ -11,13 +11,11 @@ const service = require('./lending.service');
 const { logAudit } = require('../../lib/auditLog');
 const { notify } = require('../../lib/notifications');
 const officers = require('../../lib/officers');
-const flags = require('../flags/flags.service');
 const { readProofInBackground, readAndSaveProof } = require('../../lib/proofReading');
 const supabase = require('../../config/supabase');
 
-// SQL step checks (migration 0075) raise these when the wrong person tries a step.
-const STEP_ERRORS = ['must be decided by', 'must be reviewed by', 'must be released by', 'must be verified by', 'must be confirmed by',
-  'You cannot', 'cannot also', 'Approver cannot be', 'needs its before-release review'];
+// SQL role checks raise these when the wrong person tries a step.
+const STEP_ERRORS = ['must be decided by', 'must be released by', 'You cannot', 'cannot also'];
 const stepError = (err) => err.message && STEP_ERRORS.some((m) => err.message.includes(m));
 
 const peso = (n) => `₱${Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
@@ -42,7 +40,7 @@ async function heldForPayouts(groupId, amount) {
 router.post(
   '/groups/:groupId/loans',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       if (req.member.verification_status !== 'verified') {
@@ -71,7 +69,7 @@ router.post(
 router.get(
   '/groups/:groupId/loans',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const loans = await service.listLoans({
@@ -96,7 +94,7 @@ router.get(
 router.get(
   '/groups/:groupId/loans/eligibility',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const { eligible, reasons } = await service.checkEligibilityForMembership(req.membership.id);
@@ -112,7 +110,7 @@ router.get(
 router.get(
   '/groups/:groupId/loans/borrowers',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const borrowers = await service.listBorrowers(req.params.groupId);
@@ -125,7 +123,7 @@ router.get(
 router.get(
   '/groups/:groupId/loans/:id',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const loan = await service.getLoan(req.params.id);
@@ -147,7 +145,7 @@ router.get(
 router.get(
   '/groups/:groupId/loans/:id/eligibility',
   requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const { eligible, reasons, loan } = await service.checkEligibility(req.params.id);
@@ -164,7 +162,7 @@ router.get(
 router.get(
   '/groups/:groupId/liquidity',
   requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const available = await service.availableCash(req.params.groupId);
@@ -188,7 +186,7 @@ router.get(
 router.post(
   '/groups/:groupId/loans/:id/approve',
   requireAuth, notSystemAdmin,
-  requireGroupRole(['owner', 'treasurer', 'auditor']),
+  requireGroupRole(['owner', 'treasurer']),
   async (req, res, next) => {
     try {
       const { interest_rate, approved_principal } = req.body;
@@ -199,7 +197,7 @@ router.post(
       if (loan.group_id !== req.params.groupId) {
         return res.status(400).json({ error: 'Loan does not belong to this group' });
       }
-      // No self-approval: the Organizer decides members' loans; the Auditor decides the Organizer's own (E6).
+      // No self-approval: the Organizer decides loans; the Treasurer decides the Organizer's own.
       const decider = await officers.loanApproverRole(req.params.groupId, loan.membership?.role);
       if (loan.membership_id === req.membership.id) {
         return res.status(403).json({ error: `You cannot approve your own loan — the ${officers.ROLE_LABEL[decider]} decides it` });
@@ -221,11 +219,10 @@ router.post(
         before: { status: loan.status, principal: loan.principal },
         after: { status: 'approved', approved_principal: approvedLoan.approved_principal, interest_rate },
       });
+      // The Treasurer releases every loan, their own too, so they're told even as the borrower.
       const borrowerRole = loan.membership?.role;
-      const skip = [loan.membership?.member_id, req.member.id].filter(Boolean);
-      // No before-release review (0071). The Treasurer releases their own loan too, so they're told even as the borrower.
-      const releaseSkip = borrowerRole === 'treasurer' ? [req.member.id] : skip;
-      await officers.notifyRole({ groupId: req.params.groupId, role: officers.LOAN_DUTY.release(borrowerRole), skip: releaseSkip, type: 'loan.to_release', title: 'Loan ready to release', message: `A loan of ${peso(approvedLoan.approved_principal)} was approved and is ready to release.` });
+      const releaseSkip = borrowerRole === 'treasurer' ? [req.member.id] : [loan.membership?.member_id, req.member.id].filter(Boolean);
+      await officers.notifyRole({ groupId: req.params.groupId, role: 'treasurer', skip: releaseSkip, type: 'loan.to_release', title: 'Loan ready to release', message: `A loan of ${peso(approvedLoan.approved_principal)} was approved and is ready to release.` });
       res.json({ message: 'Loan approved — ready to release', loan: approvedLoan });
     } catch (err) {
       if (err.message && (err.message.includes('liquidity') || err.status === 409)) {
@@ -237,50 +234,13 @@ router.post(
   }
 );
 
-// Before-release review of an officer's loan — the Auditor, or the Treasurer
-// when the Auditor borrows. { cleared: true } unlocks the release;
-// { cleared: false, note } sends it back to pending.
-router.post(
-  '/groups/:groupId/loans/:id/review',
-  requireAuth, notSystemAdmin,
-  requireGroupRole(['auditor', 'treasurer', 'owner']),
-  async (req, res, next) => {
-    try {
-      const { cleared, note } = req.body ?? {};
-      if (typeof cleared !== 'boolean') return res.status(400).json({ error: 'cleared (true/false) is required' });
-      const loan = await service.getLoan(req.params.id);
-      if (loan.group_id !== req.params.groupId) {
-        return res.status(400).json({ error: 'Loan does not belong to this group' });
-      }
-      const reviewed = await service.reviewLoan({ loanId: req.params.id, reviewerId: req.member.id, cleared, note });
-      await logAudit({
-        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-        action: cleared ? 'reviewed' : 'sent_back', entityType: 'loan_decision', entityId: req.params.id,
-        before: { status: 'approved' }, after: { status: cleared ? 'cleared' : 'pending', note: note ?? null },
-      });
-      const skip = [loan.membership?.member_id, req.member.id].filter(Boolean);
-      if (cleared) {
-        await officers.notifyRole({ groupId: req.params.groupId, role: officers.LOAN_DUTY.release(loan.membership?.role), skip, type: 'loan.to_release', title: 'Loan cleared for release', message: `A loan of ${peso(loan.approved_principal ?? loan.principal)} passed its review and is ready to release.` });
-      } else if (loan.approved_by) {
-        await notify({ memberId: loan.approved_by, groupId: req.params.groupId, type: 'loan.sent_back', title: 'Loan sent back', message: `A loan you approved was sent back at review: ${note}` });
-      }
-      res.json({ message: cleared ? 'Loan cleared for release' : 'Loan sent back to the approver', loan: reviewed });
-    } catch (err) {
-      if (stepError(err) || (err.message && (err.message.includes('not waiting for review') || err.message.includes('Say why')))) {
-        return res.status(err.message.includes('Say why') ? 400 : 403).json({ error: err.message });
-      }
-      next(err);
-    }
-  }
-);
-
-// Release an approved loan — the cash goes out, the ledger posting waits for
-// the release to be verified. The Treasurer releases, or the Organizer when
-// the Treasurer is the borrower (disburse_loan() checks which).
+// Release an approved loan — the cash goes out and the disbursement posts to
+// the ledger now (migration 0082). Only the Treasurer releases, their own
+// loan included (disburse_loan() checks).
 router.post(
   '/groups/:groupId/loans/:id/disburse',
   requireAuth, notSystemAdmin,
-  requireGroupRole(['treasurer', 'owner']),
+  requireGroupRole(['treasurer']),
   async (req, res, next) => {
     try {
       const loan = await service.getLoan(req.params.id);
@@ -289,19 +249,13 @@ router.post(
       }
       const held = await heldForPayouts(req.params.groupId, loan.approved_principal ?? loan.principal);
       if (held) return res.status(409).json({ error: held });
-      await service.disburseLoan({ loanId: req.params.id, disburserId: req.member.id });
+      const ledgerEntry = await service.disburseLoan({ loanId: req.params.id, disburserId: req.member.id });
       await logAudit({
         groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
         action: 'disbursed', entityType: 'loan_disbursement', entityId: req.params.id,
-        before: { status: loan.status }, after: { status: 'active', principal: loan.approved_principal ?? loan.principal, posted: false },
+        before: { status: loan.status }, after: { status: 'active', principal: loan.approved_principal ?? loan.principal, posted: true },
       });
-      await officers.notifyRole({
-        groupId: req.params.groupId, role: officers.LOAN_DUTY.verify(loan.membership?.role),
-        skip: [loan.membership?.member_id, req.member.id].filter(Boolean),
-        type: 'loan.release_to_verify', title: 'Loan release to verify',
-        message: `A loan release of ${peso(loan.approved_principal ?? loan.principal)} is waiting for your verification.`,
-      });
-      res.json({ message: 'Loan released — waiting for verification before it posts' });
+      res.json({ message: 'Loan released and posted', ledgerEntry });
     } catch (err) {
       if (err.message && err.message.includes('liquidity')) {
         return res.status(409).json({ error: err.message });
@@ -312,40 +266,12 @@ router.post(
   }
 );
 
-// Verify a loan release — this posts the disbursement. The Auditor, or the
-// Organizer when the Auditor borrows.
-router.post(
-  '/groups/:groupId/loans/:id/verify-release',
-  requireAuth, notSystemAdmin,
-  requireGroupRole(['auditor', 'owner']),
-  async (req, res, next) => {
-    try {
-      const loan = await service.getLoan(req.params.id);
-      if (loan.group_id !== req.params.groupId) {
-        return res.status(400).json({ error: 'Loan does not belong to this group' });
-      }
-      const ledgerEntry = await service.verifyLoanRelease({ loanId: req.params.id, verifierId: req.member.id });
-      await logAudit({
-        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-        action: 'verified', entityType: 'loan_disbursement', entityId: req.params.id,
-        before: { posted: false }, after: { posted: true, principal: loan.approved_principal ?? loan.principal, released_by: loan.disbursed_by },
-      });
-      res.json({ message: 'Loan release verified and posted', ledgerEntry });
-    } catch (err) {
-      if (stepError(err) || (err.message && err.message.includes('not waiting for verification'))) {
-        return res.status(403).json({ error: err.message });
-      }
-      next(err);
-    }
-  }
-);
-
-// Reject a pending loan, with a reason — mirrors the approve gate: Owner
-// only, except the Treasurer decides when the Owner is the borrower.
+// Reject a pending loan, with a reason — mirrors the approve gate: the
+// Organizer, except the Treasurer decides when the Organizer is the borrower.
 router.post(
   '/groups/:groupId/loans/:id/reject',
   requireAuth, notSystemAdmin,
-  requireGroupRole(['owner', 'treasurer', 'auditor']),
+  requireGroupRole(['owner', 'treasurer']),
   async (req, res, next) => {
     try {
       const target = await service.getLoan(req.params.id);
@@ -376,7 +302,7 @@ router.post(
 router.post(
   '/groups/:groupId/loans/:id/cancel',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const loan = await service.getLoan(req.params.id);
@@ -393,19 +319,14 @@ router.post(
   }
 );
 
-// Submit a repayment claim + proof — no money posts yet, a DIFFERENT officer
-// confirms it later (see /repayments/:paymentId/confirm below). Either the
-// borrower submitting their own claim, or an officer recording one on the
-// borrower's behalf (cash/GCash received in person) — the latter is tagged
-// is_walk_in so the app can tell them apart, same relationship as
-// contributions' is_walk_in. Both go through the identical confirm step;
-// there's no instant-post path anymore (see migration 0045 — the old
-// record_loan_repayment RPC posted in one call with no real second-person
-// check, same gap contributions' record_walkin_contribution had).
+// Submit a repayment — it posts to the ledger right away (migration 0082).
+// Either the borrower paying their own, or an officer recording one on the
+// borrower's behalf (cash received in person) — the latter is tagged
+// is_walk_in and the borrower is told about it.
 router.post(
   '/groups/:groupId/loans/:id/repayments/submit',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const { amount, payment_method, proof_url, external_reference } = req.body;
@@ -415,18 +336,13 @@ router.post(
         return res.status(400).json({ error: 'Loan does not belong to this group' });
       }
       const isOwnLoan = loan.membership_id === req.membership.id;
-      const isOfficer = ['treasurer', 'auditor', 'owner'].includes(req.membership.role);
+      const isOfficer = officers.OFFICER_ROLES.includes(req.membership.role);
       if (!isOwnLoan && !isOfficer) {
         return res.status(403).json({ error: 'You can only submit a repayment for your own loan' });
       }
-      // Both are needed: the Treasurer confirms receipt, the Auditor verifies and posts.
-      const [treasurers, auditors] = await Promise.all([
-        officers.holdersOf(req.params.groupId, 'treasurer'),
-        officers.holdersOf(req.params.groupId, 'auditor'),
-      ]);
-      const missing = [!treasurers.length && 'Treasurer', !auditors.length && 'Auditor'].filter(Boolean);
-      if (missing.length) {
-        return res.status(409).json({ error: `This group has no ${missing.join(' or ')} yet. Repayments open once the Organizer appoints one.` });
+      // Someone has to receive the money: the group needs a Treasurer.
+      if (!(await officers.holdersOf(req.params.groupId, 'treasurer')).length) {
+        return res.status(409).json({ error: 'This group has no Treasurer yet. Repayments open once the Organizer appoints one.' });
       }
       const payment = await service.submitRepayment({
         loanId: req.params.id,
@@ -437,31 +353,33 @@ router.post(
         externalReference: external_reference,
         isWalkIn: !isOwnLoan,
       });
+      try {
+        await service.postRepayment({ paymentId: payment.id, actorId: req.member.id });
+      } catch (err) {
+        await service.discardRepayment(payment.id);
+        throw Object.assign(new Error(err.message), { status: 409 });
+      }
       await logAudit({
         groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
         action: 'recorded', entityType: 'loan_payment', entityId: payment.id,
-        before: null, after: { status: 'submitted', amount: payment.amount, walk_in: !isOwnLoan },
+        before: null, after: { status: 'paid', amount: payment.amount, walk_in: !isOwnLoan },
       });
       if (payment.proof_url) readProofInBackground('loan_payments', payment.id);
-      let saved = payment;
       const borrower = await borrowerOf(loan.membership_id);
       if (!isOwnLoan) {
-        saved = await service.recordWalkInRepayment({ paymentId: payment.id, recorderId: req.member.id });
-        if (saved.status === 'confirmed') {
-          await logAudit({
-            groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-            action: 'confirmed', entityType: 'loan_payment', entityId: payment.id,
-            before: { status: 'submitted' }, after: { status: 'confirmed', amount: payment.amount, walk_in: true },
-          });
-        }
         await notify({
           memberId: borrower.member_id, groupId: req.params.groupId,
           type: 'loan.walk_in_recorded', title: 'Repayment recorded',
           message: `${req.member.full_name ?? 'An officer'} recorded a ${peso(payment.amount)} repayment from you on ${new Date().toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}. Tap if this isn't right.`,
         });
       }
-      await nudgeRepayment({ groupId: req.params.groupId, payment: saved, borrower });
-      res.status(201).json({ message: saved.status === 'confirmed' ? 'Repayment recorded — waiting for verification' : 'Repayment submitted for confirmation', payment: saved });
+      // The Treasurer keeps an eye on what came in, and asks for a correction if it never arrived.
+      await officers.notifyRole({
+        groupId: req.params.groupId, role: 'treasurer', skip: [borrower.member_id, req.member.id],
+        type: 'loan.repayment_to_check', title: 'Repayment received',
+        message: `${peso(payment.amount)} loan repayment posted. Check it arrived.`,
+      });
+      res.status(201).json({ message: 'Repayment posted', payment: await service.getRepayment(payment.id) });
     } catch (err) { next(err); }
   }
 );
@@ -475,7 +393,7 @@ router.post(
 router.get(
   '/groups/:groupId/repayments',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const repayments = await service.listRepayments({
@@ -496,7 +414,7 @@ router.get(
 router.get(
   '/groups/:groupId/repayments/check-reference',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const ref = req.query.ref;
@@ -513,7 +431,7 @@ router.get(
 router.post(
   '/groups/:groupId/repayments/:paymentId/read-proof',
   requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const payment = await service.getRepayment(req.params.paymentId);
@@ -526,73 +444,12 @@ router.post(
   }
 );
 
-// Whoever's step it is now hears about it.
-async function nudgeRepayment({ groupId, payment, borrower }) {
-  const skip = [borrower.member_id, payment.recorded_by, payment.confirmed_by].filter(Boolean);
-  if (payment.status === 'submitted') {
-    await officers.notifyRole({ groupId, role: officers.confirmRole(borrower.role), skip, type: 'loan.repayment_to_confirm', title: 'Repayment to confirm', message: 'A loan repayment is waiting for you to confirm the money arrived.' });
-  } else if (payment.status === 'confirmed') {
-    const recorderRole = payment.recorded_by ? await officers.roleOf(groupId, payment.recorded_by) : null;
-    await officers.notifyRole({ groupId, role: await officers.verifyRole(groupId, borrower.role, recorderRole), skip, type: 'loan.repayment_to_verify', title: 'Repayment to verify', message: 'A confirmed loan repayment is waiting for your verification.' });
-  }
-}
-
-function repaymentStep(pick) {
-  return async (req, res, next) => {
-    try {
-      const payment = await service.getRepayment(req.params.paymentId);
-      if (payment.loans.group_id !== req.params.groupId) {
-        return res.status(400).json({ error: 'Repayment does not belong to this group' });
-      }
-      const step = pick(payment.status);
-      if (!step) return res.status(409).json({ error: 'Repayment is not waiting for this step' });
-      const borrower = await borrowerOf(payment.loans.membership_id);
-
-      if (step === 'confirm') {
-        const saved = await service.confirmRepayment({ paymentId: payment.id, confirmerId: req.member.id });
-        await logAudit({
-          groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-          action: 'confirmed', entityType: 'loan_payment', entityId: payment.id,
-          before: { status: payment.status }, after: { status: 'confirmed', amount: payment.amount, recorded_by: payment.recorded_by },
-        });
-        await nudgeRepayment({ groupId: req.params.groupId, payment: saved, borrower });
-        return res.json({ message: 'Repayment confirmed — waiting for verification', payment: saved });
-      }
-
-      const ledgerEntry = await service.verifyRepayment({ paymentId: payment.id, verifierId: req.member.id });
-      await logAudit({
-        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-        action: 'verified', entityType: 'loan_payment', entityId: payment.id,
-        before: { status: payment.status }, after: { status: 'paid', amount: payment.amount, recorded_by: payment.recorded_by, confirmed_by: payment.confirmed_by },
-      });
-      res.json({ message: 'Repayment verified and posted', ledgerEntry });
-    } catch (err) {
-      if (stepError(err)) return res.status(403).json({ error: err.message });
-      next(err);
-    }
-  };
-}
-
-const officerOnly = requireGroupRole(['treasurer', 'auditor', 'owner']);
-
-// Step 1 — confirm the money arrived (Treasurer; Organizer for the Treasurer's own loan).
-router.post('/groups/:groupId/repayments/:paymentId/confirm-receipt', requireAuth, notSystemAdmin, officerOnly,
-  repaymentStep((status) => (status === 'submitted' ? 'confirm' : null)));
-
-// Step 2 — verify and post (Auditor; Organizer for the Auditor's own loan).
-router.post('/groups/:groupId/repayments/:paymentId/verify', requireAuth, notSystemAdmin, officerOnly,
-  repaymentStep((status) => (status === 'confirmed' ? 'verify' : null)));
-
-// Older clients: "confirm" does whichever step is next.
-router.post('/groups/:groupId/repayments/:paymentId/confirm', requireAuth, notSystemAdmin, officerOnly,
-  repaymentStep((status) => (status === 'submitted' ? 'confirm' : status === 'confirmed' ? 'verify' : null)));
-
-// The borrower's "This isn't right" on a repayment recorded for them — raises
-// a flag the Auditor sees; blocks nothing.
+// The borrower's "This isn't right" on a repayment recorded for them — the
+// officers are told; a correction still goes through the reversal workflow.
 router.post(
   '/groups/:groupId/repayments/:paymentId/dispute',
   requireAuth, notSystemAdmin,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const payment = await service.getRepayment(req.params.paymentId);
@@ -602,60 +459,20 @@ router.post(
       if (payment.loans.membership_id !== req.membership.id) {
         return res.status(403).json({ error: 'You can only dispute a repayment recorded for you' });
       }
-      if (await flags.hasOpenFlag({ entityId: payment.id, raisedBy: req.member.id })) {
-        return res.status(409).json({ error: "You've already reported this one — the Auditor is looking into it" });
-      }
-      const flag = await flags.raiseFlag({
-        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-        entityType: 'loan_payment', entityId: payment.id,
-        reason: "Member says this isn't right", note: req.body?.note?.trim() || null,
-        label: `${req.member.full_name ?? 'A member'}'s repayment`,
-      });
-      await officers.notifyRole({
-        groupId: req.params.groupId, role: 'auditor', skip: [req.member.id],
-        type: 'audit.flagged', title: 'A member disputed a repayment',
-        message: `${req.member.full_name ?? 'A member'} says a repayment recorded for them isn't right.`,
-      });
-      res.status(201).json({ message: 'Thanks — the Auditor will look into it', flag });
-    } catch (err) { next(err); }
-  }
-);
-
-// Reject a repayment claim, with a reason the borrower can see. Only whoever's
-// step it is may send it back — the confirmer while 'submitted', the verifier
-// once 'confirmed' — under the same bars as taking the step.
-router.post(
-  '/groups/:groupId/repayments/:paymentId/reject',
-  requireAuth, notSystemAdmin,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
-  async (req, res, next) => {
-    try {
-      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
-      if (!reason) return res.status(400).json({ error: 'Give a reason so the borrower knows what to fix' });
-      const payment = await service.getRepayment(req.params.paymentId);
-      if (payment.loans.group_id !== req.params.groupId) {
-        return res.status(400).json({ error: 'Repayment does not belong to this group' });
-      }
-      if (payment.status !== 'submitted' && payment.status !== 'confirmed') {
-        return res.status(409).json({ error: 'Repayment is not waiting for confirmation or verification' });
-      }
-      const borrower = await borrowerOf(payment.loans.membership_id);
-      const confirming = payment.status === 'submitted';
-      const neededRole = confirming
-        ? officers.confirmRole(borrower.role)
-        : await officers.verifyRole(req.params.groupId, borrower.role, payment.recorded_by ? await officers.roleOf(req.params.groupId, payment.recorded_by) : null);
-      const barred = [borrower.member_id, payment.recorded_by, confirming ? null : payment.confirmed_by];
-      if (req.membership.role !== neededRole || barred.includes(req.member.id)) {
-        return res.status(403).json({ error: `Only the ${officers.ROLE_LABEL[neededRole]} handling this step can return it` });
-      }
-      const updated = await service.rejectRepayment({ paymentId: req.params.paymentId, reason });
-      if (!updated) return res.status(409).json({ error: 'Repayment is not waiting for confirmation or verification' });
+      const note = req.body?.note?.trim() || null;
       await logAudit({
         groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-        action: 'rejected', entityType: 'loan_payment', entityId: req.params.paymentId,
-        before: { status: payment.status }, after: { status: 'rejected', reason },
+        action: 'disputed', entityType: 'loan_payment', entityId: payment.id,
+        before: null, after: { amount: payment.amount, note },
       });
-      res.json({ message: 'Repayment rejected', payment: updated });
+      for (const role of officers.OFFICER_ROLES) {
+        await officers.notifyRole({
+          groupId: req.params.groupId, role, skip: [req.member.id],
+          type: 'loan.repayment_disputed', title: 'A member disputed a repayment',
+          message: `${req.member.full_name ?? 'A member'} says the ${peso(payment.amount)} repayment recorded for them isn't right.${note ? ` "${note}"` : ''}`,
+        });
+      }
+      res.status(201).json({ message: 'Thanks — the officers have been told' });
     } catch (err) { next(err); }
   }
 );

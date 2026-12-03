@@ -67,13 +67,8 @@ function WithdrawalSteps({ w }: { w: Withdrawal }) {
       <Step done title={`Started by ${w.initiator?.full_name ?? 'the Organizer'}`} sub={shortDate(w.initiated_at)} />
       <Step
         done={!!w.released_at}
-        title={w.released_at ? `Payout released by ${w.releaser?.full_name ?? 'the Treasurer'}` : 'The Treasurer pays out the settlement'}
-        sub={w.released_at ? shortDate(w.released_at) : undefined}
-      />
-      <Step
-        done={!!w.verified_at}
-        title={w.verified_at ? `Verified by ${w.verifier?.full_name ?? 'the Auditor'}` : 'The Auditor verifies and posts it'}
-        sub={w.verified_at ? shortDate(w.verified_at) : 'The member leaves the group once verified'}
+        title={w.released_at ? `Paid out and posted by ${w.releaser?.full_name ?? 'the Treasurer'}` : 'The Treasurer pays out the settlement'}
+        sub={w.released_at ? shortDate(w.released_at) : 'Posts to the ledger, and the member leaves the group'}
       />
     </>
   );
@@ -127,7 +122,7 @@ export default function ManageMember() {
   function onWithdraw() {
     Alert.alert(
       `Withdraw ${name}?`,
-      `They'll be paid ${formatPeso(s.payout)} and leave the group once the Treasurer pays out and the Auditor verifies. They can't contribute or borrow in the meantime.`,
+      `They'll be paid ${formatPeso(s.payout)} and leave the group once the Treasurer pays out. They can't contribute or borrow in the meantime.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Withdraw', style: 'destructive', onPress: () => act(() => startWithdrawal(groupId!, membershipId!), 'Withdrawal started — the Treasurer pays out next', 'Could not withdraw') },

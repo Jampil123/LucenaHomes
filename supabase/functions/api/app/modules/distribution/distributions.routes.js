@@ -14,7 +14,7 @@ const router = express.Router();
 router.patch(
   '/groups/:groupId/memberships/:id/heads',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       if (req.params.id !== req.membership.id) {
@@ -40,7 +40,7 @@ router.patch(
 router.get(
   '/groups/:groupId/memberships/:id/head-names',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const names = await service.getHeadNames({ groupId: req.params.groupId, membershipId: req.params.id });
@@ -55,7 +55,7 @@ router.get(
 router.put(
   '/groups/:groupId/memberships/:id/head-names',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       if (req.params.id !== req.membership.id) {
@@ -75,7 +75,7 @@ router.put(
 router.get(
   '/groups/:groupId/distributions/estimate',
   requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       res.json(await service.estimate(req.params.groupId));
@@ -87,7 +87,7 @@ router.get(
 router.get(
   '/groups/:groupId/distributions/readiness',
   requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       res.json({ blockers: await service.previewReadiness(req.params.groupId) });
@@ -96,7 +96,7 @@ router.get(
 );
 
 // Step 1 of the year-end split: the Treasurer prepares a draft for the active
-// cycle. The Auditor verifies it and the Organizer finalizes, so no one does two steps.
+// cycle. The Organizer approves it, and the Treasurer releases each payout.
 router.post(
   '/groups/:groupId/distributions/preview',
   requireAuth,
@@ -113,7 +113,7 @@ router.post(
   }
 );
 
-// UC-YD-01 step 5: the Treasurer submits the draft; the Auditor is notified.
+// UC-YD-01 step 5: the Treasurer submits the draft; the Organizer is notified.
 router.post(
   '/groups/:groupId/distributions/:id/submit',
   requireAuth,
@@ -131,9 +131,9 @@ router.post(
         before: { status: 'draft' }, after: { status: 'previewed', period: submitted.period, total_amount: submitted.total_amount },
       });
       await officers.notifyRole({
-        groupId: req.params.groupId, role: 'auditor', skip: [req.member.id],
-        type: 'distribution.submitted', title: 'Year-end distribution to verify',
-        message: `The Treasurer submitted the ${submitted.period} distribution for your verification.`,
+        groupId: req.params.groupId, role: 'owner', skip: [req.member.id],
+        type: 'distribution.submitted', title: 'Year-end distribution to approve',
+        message: `The Treasurer submitted the ${submitted.period} distribution. Check the figures and approve it.`,
       });
       res.json({ distribution: submitted });
     } catch (err) { next(err); }
@@ -144,7 +144,7 @@ router.post(
 router.get(
   '/groups/:groupId/distributions/:id/ledger-check',
   requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const distribution = await service.getDistribution(req.params.id);
@@ -156,79 +156,12 @@ router.get(
   }
 );
 
-// Auditor verifies a previewed distribution (UC-YD-02 step 4) — only while its
-// figures still match the ledger (E1); the Organizer is notified to finalize.
-router.post(
-  '/groups/:groupId/distributions/:id/verify',
-  requireAuth,
-  requireGroupRole(['auditor']),
-  async (req, res, next) => {
-    try {
-      const distribution = await service.getDistribution(req.params.id);
-      if (distribution.group_id !== req.params.groupId) {
-        return res.status(400).json({ error: 'Distribution does not belong to this group' });
-      }
-      if (distribution.status !== 'previewed') {
-        return res.status(409).json({ error: 'Distribution is not in previewed status' });
-      }
-      const check = await service.ledgerCheck(req.params.id);
-      if (!check.matches) {
-        return res.status(409).json({ error: "The figures don't match the ledger anymore. Return it to the Treasurer to prepare again." });
-      }
-      const notes = (req.body?.notes ?? '').trim() || null;
-      const verified = await service.verifyDistribution({
-        distributionId: req.params.id,
-        verifiedBy: req.member.id,
-        notes,
-      });
-      if (!verified) return res.status(409).json({ error: 'Distribution is not in previewed status' });
-      await logAudit({
-        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-        action: 'verified', entityType: 'distribution', entityId: req.params.id,
-        before: { status: 'previewed' }, after: { status: 'verified', period: distribution.period, total_amount: distribution.total_amount, notes },
-      });
-      await officers.notifyRole({
-        groupId: req.params.groupId, role: 'owner', skip: [req.member.id],
-        type: 'distribution.verified', title: 'Year-end distribution verified',
-        message: `The Auditor verified the ${distribution.period} distribution. Review it and finalize.`,
-      });
-      res.json({ message: 'Distribution verified — awaiting Organizer finalization', distribution: verified });
-    } catch (err) { next(err); }
-  }
-);
-
-// Auditor undoes their verification while it still waits for the Organizer to finalize.
-router.post(
-  '/groups/:groupId/distributions/:id/unverify',
-  requireAuth,
-  requireGroupRole(['auditor']),
-  async (req, res, next) => {
-    try {
-      const distribution = await service.getDistribution(req.params.id);
-      if (distribution.group_id !== req.params.groupId) {
-        return res.status(400).json({ error: 'Distribution does not belong to this group' });
-      }
-      if (distribution.verified_by !== req.member.id) {
-        return res.status(403).json({ error: 'Only the Auditor who verified this distribution can undo it' });
-      }
-      const reopened = await service.unverifyDistribution({ distributionId: req.params.id, memberId: req.member.id });
-      if (!reopened) return res.status(409).json({ error: 'This distribution is no longer waiting to be finalized' });
-      await logAudit({
-        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-        action: 'unverified', entityType: 'distribution', entityId: req.params.id,
-        before: { status: 'verified' }, after: { status: 'previewed', period: distribution.period, total_amount: distribution.total_amount },
-      });
-      res.json({ message: 'Verification undone — the preview is back for review', distribution: reopened });
-    } catch (err) { next(err); }
-  }
-);
-
-// Auditor returns the preview to the Treasurer with a reason — before verifying it, or after verifying it themselves
-// as long as the Organizer hasn't finalized. The preview is removed; the Treasurer rebuilds it.
+// The Organizer returns the preview to the Treasurer with a reason instead of
+// approving it. The preview is kept as a record; the Treasurer prepares again.
 router.post(
   '/groups/:groupId/distributions/:id/return',
   requireAuth,
-  requireGroupRole(['auditor']),
+  requireGroupRole(['owner']),
   async (req, res, next) => {
     try {
       const reason = (req.body?.reason ?? '').trim();
@@ -236,9 +169,6 @@ router.post(
       const distribution = await service.getDistribution(req.params.id);
       if (distribution.group_id !== req.params.groupId) {
         return res.status(400).json({ error: 'Distribution does not belong to this group' });
-      }
-      if (distribution.status === 'verified' && distribution.verified_by !== req.member.id) {
-        return res.status(403).json({ error: 'Only the Auditor who verified this distribution can return it' });
       }
       const returned = await service.returnDistribution({ distributionId: req.params.id, memberId: req.member.id, reason });
       if (!returned) return res.status(409).json({ error: 'This distribution can no longer be returned' });
@@ -250,7 +180,7 @@ router.post(
       await officers.notifyRole({
         groupId: req.params.groupId, role: 'treasurer', skip: [req.member.id],
         type: 'distribution.returned', title: 'Year-end distribution returned',
-        message: `The Auditor returned the ${distribution.period} preview. Reason: ${reason}`,
+        message: `The Organizer returned the ${distribution.period} preview. Reason: ${reason}`,
       });
       res.json({ message: 'Returned to the Treasurer' });
     } catch (err) { next(err); }
@@ -261,7 +191,7 @@ router.post(
 router.get(
   '/groups/:groupId/distributions',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const distributions = await service.listDistributions(req.params.groupId, { includeDrafts: req.membership.role === 'treasurer' });
@@ -274,7 +204,7 @@ router.get(
 router.get(
   '/groups/:groupId/distributions/:id',
   requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const distribution = await service.getDistribution(req.params.id);
@@ -290,8 +220,9 @@ router.get(
   }
 );
 
-// Organizer approves a VERIFIED distribution. Deductions settle now; the
-// Treasurer then releases each payout (below), taking the fund down to 0.
+// The Organizer checks the preview against the ledger and approves it in one
+// step (migration 0082 — there's no separate verify). Deductions settle now;
+// the Treasurer then releases each payout (below), taking the fund down to 0.
 router.post(
   '/groups/:groupId/distributions/:id/finalize',
   requireAuth,
@@ -302,6 +233,16 @@ router.post(
       if (distribution.group_id !== req.params.groupId) {
         return res.status(400).json({ error: 'Distribution does not belong to this group' });
       }
+      if (distribution.status === 'previewed') {
+        const check = await service.ledgerCheck(req.params.id);
+        if (!check.matches) {
+          return res.status(409).json({ error: "The figures don't match the ledger anymore. Return it to the Treasurer to prepare again." });
+        }
+        const verified = await service.verifyDistribution({ distributionId: req.params.id, verifiedBy: req.member.id, notes: null });
+        if (!verified) return res.status(409).json({ error: 'This distribution is no longer waiting for approval' });
+      } else if (distribution.status !== 'verified') {
+        return res.status(409).json({ error: 'This distribution is not waiting for approval' });
+      }
       const finalized = await service.finalizeDistribution({
         distributionId: req.params.id,
         finalizedBy: req.member.id,
@@ -309,7 +250,7 @@ router.post(
       await logAudit({
         groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
         action: 'finalized', entityType: 'distribution', entityId: req.params.id,
-        before: { status: 'verified' }, after: { status: 'finalized', total_amount: distribution.total_amount },
+        before: { status: distribution.status }, after: { status: 'finalized', total_amount: distribution.total_amount },
       });
       await officers.notifyRole({
         groupId: req.params.groupId, role: 'treasurer', skip: [req.member.id],
@@ -376,12 +317,11 @@ router.post(
   }
 );
 
-// Cancel a previewed distribution so it can be re-run (owner or treasurer),
-// or an Auditor flagging a discrepancy instead of verifying it (TC-027).
+// Cancel a previewed distribution so it can be re-run (owner or treasurer).
 router.delete(
   '/groups/:groupId/distributions/:id',
   requireAuth,
-  requireGroupRole(['owner', 'treasurer', 'auditor']),
+  requireGroupRole(['owner', 'treasurer']),
   async (req, res, next) => {
     try {
       const distribution = await service.getDistribution(req.params.id);

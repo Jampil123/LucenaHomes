@@ -3,24 +3,22 @@ import { View, ScrollView, ActivityIndicator, Pressable, Image, Modal } from 're
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { goBack } from '@/lib/navigation';
-import { Flag, Undo2, Check, Clock3 } from 'lucide-react-native';
+import { Undo2, Check, Clock3 } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { ReasonPrompt } from '@/components/ui/ReasonPrompt';
-import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { CloseHeader } from '@/features/payments/PaymentPage';
 import { Alert } from '@/lib/alert';
 import { toast } from '@/components/ui/Toast';
 import { semantic, intent, shadowToken } from '@/theme/colors';
 import { formatPeso } from '@/lib/money';
 import { useActiveGroup } from '@/context/GroupContext';
-import { useAuth } from '@/context/AuthContext';
+import { useQuery } from '@/hooks/useApi';
+import { listMembers } from '@/api/groups';
 import { useLedgerEntryDetail } from '@/features/ledger/ledger.hooks';
-import { useFlagPosting } from '@/features/auditlog/auditlog.hooks';
-import { FlagPrompt } from '@/features/flags/FlagPrompt';
 import { AuditTimeline } from '@/features/auditlog/AuditTimeline';
 import { ENTRY_TYPE_LABEL } from '@/features/audit/GroupLedgerView';
-import { entryRef, initiateReversal, unverifyReversal, type ReversalRequest } from '@/api/ledger';
-import { loanRef } from '@/api/loanAudits';
+import { entryRef, initiateReversal, type ReversalRequest } from '@/api/ledger';
+import { loanRef } from '@/api/lending';
 
 const CHANNEL: Record<string, string> = { gcash: 'GCash', cash: 'Cash', bank_transfer: 'Bank transfer', other: 'Other' };
 
@@ -63,37 +61,31 @@ function Step({ done, title, sub }: { done: boolean; title: string; sub?: string
 }
 
 const REVERSAL_PILL: Record<ReversalRequest['status'], { label: string; tone: { soft: string; text: string } }> = {
-  pending_verification: { label: 'Pending verification', tone: intent.warning },
-  verified: { label: 'Verified · awaiting approval', tone: intent.info },
+  pending_verification: { label: 'Awaiting approval', tone: intent.info },
+  verified: { label: 'Awaiting approval', tone: intent.info },
   finalized: { label: 'Approved', tone: intent.success },
   rejected: { label: 'Rejected', tone: intent.danger },
 };
 
-/** Where this entry's reversal stands: Treasurer starts, Auditor verifies, Organizer approves. */
-function ReversalCard({ r }: { r: ReversalRequest }) {
+/** Where this entry's correction stands: one officer requests it, the other approves. */
+function ReversalCard({ r, approver }: { r: ReversalRequest; approver: string }) {
   const pill = REVERSAL_PILL[r.status];
-  const verified = !!r.verified_at;
   return (
     <View style={[{ backgroundColor: semantic.card, borderRadius: 20, padding: 16, marginTop: 14 }, shadowToken.soft]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
-        <Text style={{ fontSize: 15, fontFamily: 'Poppins_600SemiBold', color: semantic.textPrimary }}>Reversal</Text>
+        <Text style={{ fontSize: 15, fontFamily: 'Poppins_600SemiBold', color: semantic.textPrimary }}>Correction</Text>
         <Pill tone={pill.tone} label={pill.label} />
       </View>
       <Text variant="caption" color="secondary" style={{ marginBottom: 6 }}>Reason: {r.reason}</Text>
-      <Step done title={`Started by ${r.initiator?.full_name ?? 'the Treasurer'}`} sub={longDate(r.initiated_at)} />
-      <Step
-        done={verified}
-        title={verified ? `Verified by ${r.verifier?.full_name ?? 'the Auditor'}` : 'The Auditor checks it'}
-        sub={verified ? [longDate(r.verified_at), r.verify_notes].filter(Boolean).join(' · ') : null}
-      />
+      <Step done title={`Requested by ${r.initiator?.full_name ?? 'an officer'}`} sub={longDate(r.initiated_at)} />
       <Step
         done={r.status === 'finalized'}
-        title={r.status === 'finalized' ? `Approved by ${r.finalizer?.full_name ?? 'the Organizer'}` : 'The Organizer approves it'}
+        title={r.status === 'finalized' ? `Approved by ${r.finalizer?.full_name ?? `the ${approver}`}` : `The ${approver} approves it`}
         sub={r.status === 'finalized' ? `${longDate(r.finalized_at)} · correcting entry posted` : 'Balances change only once approved'}
       />
       {r.status === 'rejected' ? (
         <Text variant="caption" style={{ color: intent.danger.text, marginTop: 6, lineHeight: 16 }}>
-          Rejected by {r.rejecter?.full_name ?? 'a reviewer'}{r.rejected_at ? ` on ${longDate(r.rejected_at)}` : ''}: {r.reject_reason ?? r.verify_notes ?? 'no reason given'}. The entry stands.
+          Rejected by {r.rejecter?.full_name ?? `the ${approver}`}{r.rejected_at ? ` on ${longDate(r.rejected_at)}` : ''}: {r.reject_reason ?? r.verify_notes ?? 'no reason given'}. The entry stands.
         </Text>
       ) : null}
     </View>
@@ -106,13 +98,9 @@ export default function LedgerEntryPage() {
   const router = useRouter();
   const close = () => goBack(router);
   const { role } = useActiveGroup();
-  const { member } = useAuth();
   const q = useLedgerEntryDetail(groupId!, entryId!);
-  const flag = useFlagPosting(groupId!);
-  const [flagging, setFlagging] = useState(false);
+  const roster = useQuery(() => listMembers(groupId!), [groupId]);
   const [reversing, setReversing] = useState(false);
-  const [undoing, setUndoing] = useState(false);
-  const [undoBusy, setUndoBusy] = useState(false);
   const [viewingProof, setViewingProof] = useState(false);
   const d = q.data;
 
@@ -138,51 +126,28 @@ export default function LedgerEntryPage() {
     ['Channel', r?.channel ? CHANNEL[r.channel] ?? r.channel : null],
     ['Reference no.', r?.reference ?? null],
     [isLoan ? 'Approved by' : 'Recorded by', r?.recorded_by ?? null],
-    [isLoan ? 'Released by' : 'Verified by', r?.verified_by ?? e.poster?.full_name ?? null],
+    [isLoan ? 'Released by' : 'Posted by', r?.verified_by ?? e.poster?.full_name ?? null],
     ['Reversed by', d.reversed_by ? `${entryRef(d.reversed_by)}, ${longDate(d.reversed_by.posted_at)}` : null],
   ] as [string, string | null][]).filter(([, v]) => !!v) as [string, string][];
-  const canFlag = role === 'auditor' && !!d.entity_type && !!d.source_id;
   const rr = d.reversal_request;
   const reversalOpen = rr && (rr.status === 'pending_verification' || rr.status === 'verified');
-  const canReverse = role === 'treasurer' && d.can_reverse && !reversalOpen;
-  // Only the officer who verified can take it back, and only until the Organizer decides.
-  const canUndoVerify = rr?.status === 'verified' && !!member?.id && rr.verified_by === member.id;
-  const hasAction = canFlag || canReverse || canUndoVerify;
+  // Nobody approves a correction to their own entry: the Treasurer approves the
+  // Organizer's, the Organizer everyone else's — and the other officer requests it.
+  const entryRole = (roster.data ?? []).find((m) => m.id === e.membership_id)?.role ?? null;
+  const approverRole = entryRole === 'owner' ? 'treasurer' : 'owner';
+  const approverName = approverRole === 'owner' ? 'Organizer' : 'Treasurer';
+  const requesterRole = approverRole === 'owner' ? 'treasurer' : 'owner';
+  const canReverse = role === requesterRole && d.can_reverse && !reversalOpen && !roster.loading;
+  const hasAction = canReverse;
 
   async function onReverse(reason: string) {
     setReversing(false);
     try {
       await initiateReversal(groupId!, entryId!, reason);
-      toast('Reversal sent to the Auditor');
+      toast(`Correction sent to the ${approverName} to approve`);
       q.refetch();
     } catch (err) {
       Alert.alert('Could not start the reversal', (err as Error).message);
-    }
-  }
-
-  async function onUndoVerify() {
-    if (!rr) return;
-    setUndoBusy(true);
-    try {
-      await unverifyReversal(groupId!, rr.id);
-      setUndoing(false);
-      toast('Verification undone — back in your queue');
-      q.refetch();
-    } catch (err) {
-      setUndoing(false);
-      Alert.alert('Could not undo', (err as Error).message);
-    } finally {
-      setUndoBusy(false);
-    }
-  }
-
-  async function onFlag(reason: string, note: string) {
-    setFlagging(false);
-    const ok = await flag.run({ entity_type: d!.entity_type!, entity_id: d!.source_id!, reason, note: note || undefined, label: `${entryRef(e)} · ${kind}${who ? ` · ${who}` : ''}` });
-    if (ok === undefined) Alert.alert('Could not flag', flag.error?.message ?? 'Try again.');
-    else {
-      toast('Flagged — the Organizer has been notified');
-      q.refetch();
     }
   }
 
@@ -195,7 +160,7 @@ export default function LedgerEntryPage() {
           {credit ? '+' : '−'}{formatPeso(e.amount)}
         </Text>
         <View style={{ marginTop: 6 }}>
-          {d.reversed_by ? <Pill tone={intent.warning} label={`Reversed by ${entryRef(d.reversed_by)}`} /> : <Pill tone={intent.success} label="Verified" />}
+          {d.reversed_by ? <Pill tone={intent.warning} label={`Reversed by ${entryRef(d.reversed_by)}`} /> : <Pill tone={intent.success} label="Posted" />}
         </View>
 
         <View style={[{ backgroundColor: semantic.card, borderRadius: 20, paddingHorizontal: 16, paddingVertical: 4, marginTop: 16 }, shadowToken.soft]}>
@@ -221,7 +186,7 @@ export default function LedgerEntryPage() {
           </Pressable>
         ) : null}
 
-        {rr ? <ReversalCard r={rr} /> : null}
+        {rr ? <ReversalCard r={rr} approver={approverName} /> : null}
 
         <Text style={{ fontSize: 15, fontFamily: 'Poppins_600SemiBold', color: semantic.textPrimary, marginTop: 22, marginBottom: 9 }}>Entry history</Text>
         <View style={[{ backgroundColor: semantic.card, borderRadius: 20, padding: 16 }, shadowToken.soft]}>
@@ -236,40 +201,16 @@ export default function LedgerEntryPage() {
             style={[{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 15, borderRadius: 16, backgroundColor: semantic.surface, borderWidth: 1, borderColor: intent.danger.soft }, shadowToken.soft]}
           >
             <Undo2 size={17} color={intent.danger.text} />
-            <Text style={{ fontSize: 14, fontFamily: 'Poppins_600SemiBold', color: intent.danger.text }}>Reverse this entry</Text>
+            <Text style={{ fontSize: 14, fontFamily: 'Poppins_600SemiBold', color: intent.danger.text }}>Request correction</Text>
           </Pressable>
         </View>
       ) : null}
-
-      {canUndoVerify ? (
-        <View style={{ position: 'absolute', left: 16, right: 16, bottom: Math.max(insets.bottom, 12) + 4 }}>
-          <Pressable
-            onPress={() => setUndoing(true)}
-            style={[{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 15, borderRadius: 16, backgroundColor: semantic.surface, borderWidth: 1, borderColor: intent.danger.soft }, shadowToken.soft]}
-          >
-            <Undo2 size={17} color={intent.danger.text} />
-            <Text style={{ fontSize: 14, fontFamily: 'Poppins_600SemiBold', color: intent.danger.text }}>Undo verification</Text>
-          </Pressable>
-        </View>
-      ) : null}
-
-      <ConfirmDialog
-        visible={undoing}
-        icon={Undo2}
-        title="Undo your verification?"
-        message="The reversal goes back to waiting for verification, and the Organizer can't approve it until it's verified again."
-        confirmLabel="Undo"
-        destructive
-        loading={undoBusy}
-        onConfirm={onUndoVerify}
-        onCancel={() => setUndoing(false)}
-      />
 
       <ReasonPrompt
         visible={reversing}
-        title={`Reverse ${entryRef(e)}?`}
-        placeholder="Why? e.g. Wrong amount. Proof shows ₱1,000."
-        confirmLabel="Send to Auditor"
+        title={`Correct ${entryRef(e)}?`}
+        placeholder="Why? e.g. Money never arrived. Screenshot is from November."
+        confirmLabel={`Send to ${approverName}`}
         destructive
         required
         onCancel={() => setReversing(false)}
@@ -282,20 +223,6 @@ export default function LedgerEntryPage() {
         </Pressable>
       </Modal>
 
-      {canFlag ? (
-        <View style={{ position: 'absolute', left: 16, right: 16, bottom: Math.max(insets.bottom, 12) + 4 }}>
-          <Pressable
-            onPress={() => setFlagging(true)}
-            disabled={flag.loading}
-            style={[{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 15, borderRadius: 16, backgroundColor: semantic.surface, borderWidth: 1, borderColor: semantic.border, opacity: flag.loading ? 0.6 : 1 }, shadowToken.soft]}
-          >
-            <Flag size={17} color={semantic.textPrimary} />
-            <Text style={{ fontSize: 14, fontFamily: 'Poppins_600SemiBold', color: semantic.textPrimary }}>Flag discrepancy</Text>
-          </Pressable>
-        </View>
-      ) : null}
-
-      <FlagPrompt visible={flagging} title={`Flag ${entryRef(e)}`} onCancel={() => setFlagging(false)} onConfirm={onFlag} />
     </SafeAreaView>
   );
 }

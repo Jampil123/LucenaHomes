@@ -1,13 +1,10 @@
 // services/api/src/modules/auditlog/auditlog.service.js
-// KapitPondo — Audit log read side (wired up for real, migration 0047) +
-// the Auditor's Flag / Ask-for-proof actions on a posting.
+// KapitPondo — Audit log read side (wired up for real, migration 0047).
 
 const supabase = require('../../config/supabase');
-const { notify } = require('../../lib/notifications');
-const { logAudit } = require('../../lib/auditLog');
 const { withSubjects } = require('../../lib/auditSubjects');
 
-// entity_type -> one of the four categories the Auditor screen filters by.
+// entity_type -> one of the four categories the audit-trail screen filters by.
 // Kept here (not in the DB) since it's a display grouping, not a stored fact.
 const CATEGORY_BY_ENTITY = {
   contribution: 'money',
@@ -22,8 +19,6 @@ const CATEGORY_BY_ENTITY = {
   membership_approval: 'governance',
   distribution: 'governance',
   penalty: 'governance',
-  audit_finding: 'governance',
-  audit_flag: 'governance',
   reversal_request: 'reversals',
   cycle: 'settings',
   group_gcash: 'settings',
@@ -32,8 +27,9 @@ const CATEGORY_BY_ENTITY = {
 // The Audit trail screen's filter chips — groups of actions, not categories.
 const KINDS = {
   recorded: { actions: ['recorded', 'initiated', 'posted', 'created', 'proposed'] },
-  verifications: { actions: ['approved', 'confirmed', 'verified', 'finalized', 'rejected', 'disbursed', 'reviewed', 'sent_back'] },
-  flags: { entityTypes: ['audit_flag', 'audit_finding'], actions: ['flagged', 'proof_requested'] },
+  // Older rows also carry 'confirmed'/'verified' from before migration 0082.
+  decisions: { actions: ['approved', 'confirmed', 'verified', 'finalized', 'rejected', 'disbursed', 'released', 'returned', 'waived'] },
+  disputes: { actions: ['disputed'] },
   reversals: { entityTypes: ['reversal_request'] },
 };
 
@@ -69,7 +65,7 @@ async function listAuditLog({ groupId, category, kind, search, before, limit = 3
   return rows.map((row) => ({ ...row, category: CATEGORY_BY_ENTITY[row.entity_type] ?? 'governance' }));
 }
 
-// Everything in a date range for the Auditor's exported report — not paged
+// Everything in a date range for the exported audit report — not paged
 // like listAuditLog, but capped so one export can't pull an unbounded table.
 const EXPORT_LIMIT = 5000;
 
@@ -88,25 +84,4 @@ async function listAuditLogForExport({ groupId, from, to }) {
   return rows.map((row) => ({ ...row, category: CATEGORY_BY_ENTITY[row.entity_type] ?? 'governance' }));
 }
 
-// The Auditor asks whoever recorded a proof-less posting to supply one.
-// Real notification to the recorder, not a canned contribution-arrears nudge
-// (that's nudgeMember, a different concern — see groups.service.js).
-async function askForProof({ groupId, actorId, actorRole, entityType, entityId, recordedBy, label }) {
-  await logAudit({
-    groupId, actorId, actorRole,
-    action: 'proof_requested', entityType, entityId,
-    before: null, after: null,
-  });
-
-  if (recordedBy) {
-    await notify({
-      memberId: recordedBy,
-      groupId,
-      type: 'audit.proof_requested',
-      title: 'A receipt is needed',
-      message: label ? `The Auditor asked for proof on: ${label}` : 'The Auditor asked you to attach proof for a posting you recorded.',
-    });
-  }
-}
-
-module.exports = { listAuditLog, listAuditLogForExport, EXPORT_LIMIT, CATEGORY_BY_ENTITY, askForProof };
+module.exports = { listAuditLog, listAuditLogForExport, EXPORT_LIMIT, CATEGORY_BY_ENTITY };

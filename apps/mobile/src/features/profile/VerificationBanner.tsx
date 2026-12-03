@@ -32,7 +32,7 @@ export function VerificationBanner({ style }: { style?: object }) {
 
       {vmeta.unlocks ? (
         <View style={{ marginTop: 13, paddingTop: 12, borderTopWidth: 1, borderColor: 'rgba(30,58,71,0.09)', gap: 7 }}>
-          {['Request a loan', 'Create your own group', 'Be appointed Treasurer or Auditor'].map((u) => (
+          {['Request a loan', 'Create your own group', 'Be appointed Treasurer'].map((u) => (
             <View key={u} style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
               <Lock size={13} color={intent.warning.text} />
               <Text variant="caption" color="secondary">{u}</Text>

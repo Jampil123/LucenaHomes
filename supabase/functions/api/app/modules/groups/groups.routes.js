@@ -66,7 +66,7 @@ router.get('/groups', requireAuth, async (req, res, next) => {
 
 // Get one group (must be a member of it)
 router.get('/groups/:groupId', requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       const group = await service.getGroup(req.params.groupId);
@@ -199,9 +199,9 @@ router.get('/groups/:groupId/gcash/history', requireAuth,
   }
 );
 
-// List pending member requests (owner / treasurer / auditor only)
+// List pending member requests (officers only)
 router.get('/groups/:groupId/members/pending', requireAuth,
-  requireGroupRole(['owner', 'treasurer', 'auditor']),
+  requireGroupRole(['owner', 'treasurer']),
   async (req, res, next) => {
     try {
       const members = await service.listPendingMembers(req.params.groupId);
@@ -242,11 +242,11 @@ router.patch('/groups/:groupId/members/:memberId/reject', requireAuth,
   }
 );
 
-// List officers (owner/treasurer/auditor names) + total member count — any
+// List officers (Organizer/Treasurer names) + total member count — any
 // active member may see who runs their group. Deliberately separate from the
 // officer-only /members route below (no email/phone exposed to members).
 router.get('/groups/:groupId/officers', requireAuth,
-  requireGroupRole(['member', 'owner', 'treasurer', 'auditor']),
+  requireGroupRole(['member', 'owner', 'treasurer']),
   async (req, res, next) => {
     try {
       const result = await service.listOfficers(req.params.groupId);
@@ -258,7 +258,7 @@ router.get('/groups/:groupId/officers', requireAuth,
 // Member-safe directory — every active member's name + role, no email/phone.
 // Any active role may see this (the officer-only /members below has more detail).
 router.get('/groups/:groupId/members/directory', requireAuth,
-  requireGroupRole(['member', 'owner', 'treasurer', 'auditor']),
+  requireGroupRole(['member', 'owner', 'treasurer']),
   async (req, res, next) => {
     try {
       const members = await service.listMemberDirectory(req.params.groupId);
@@ -269,7 +269,7 @@ router.get('/groups/:groupId/members/directory', requireAuth,
 
 // List all active members of a group (officer+ only)
 router.get('/groups/:groupId/members', requireAuth,
-  requireGroupRole(['owner', 'treasurer', 'auditor']),
+  requireGroupRole(['owner', 'treasurer']),
   async (req, res, next) => {
     try {
       const members = await service.listGroupMembers(req.params.groupId, { includeSuspended: req.query.include === 'suspended' });
@@ -284,8 +284,8 @@ router.patch('/groups/:groupId/members/:memberId/role', requireAuth,
   async (req, res, next) => {
     try {
       const { role } = req.body;
-      if (!['member', 'treasurer', 'auditor'].includes(role)) {
-        return res.status(400).json({ error: 'role must be member, treasurer, or auditor' });
+      if (!['member', 'treasurer'].includes(role)) {
+        return res.status(400).json({ error: 'role must be member or treasurer' });
       }
       const { membership, previousRole } = await service.updateMemberRole(req.params.groupId, req.params.memberId, role);
       await logAudit({
@@ -298,7 +298,7 @@ router.patch('/groups/:groupId/members/:memberId/role', requireAuth,
   }
 );
 
-// Revoke an officer role (Treasurer or Auditor) — the member stays, as a regular member.
+// Revoke the Treasurer role — the member stays, as a regular member.
 router.post('/groups/:groupId/members/:memberId/revoke', requireAuth,
   requireGroupRole(['owner']),
   async (req, res, next) => {
@@ -327,7 +327,7 @@ const handoverAudit = (req, action, h, extra = {}) => logAudit({
 
 // The pending request the caller is part of — the Organizer's own, or one addressed to them.
 router.get('/groups/:groupId/handover', requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       res.json({ request: await handover.currentRequest(req.params.groupId, req.member.id, req.membership.role) });
@@ -433,9 +433,9 @@ router.post('/admin/fund-groups/:groupId/handover/:id/cancel', requireAuth, requ
 );
 
 // Officer sends a reminder push to a specific member (e.g. behind on
-// contributions). Treasurer/Auditor/Owner — any officer, not owner-only.
+// contributions). Either officer, not owner-only.
 router.post('/groups/:groupId/members/:memberId/nudge', requireAuth,
-  requireGroupRole(['treasurer', 'auditor', 'owner']),
+  requireGroupRole(['treasurer', 'owner']),
   async (req, res, next) => {
     try {
       await service.nudgeMember(req.params.groupId, req.params.memberId);
@@ -456,12 +456,12 @@ router.delete('/groups/:groupId/members/:memberId', requireAuth,
 );
 
 // ── Suspend / reactivate / withdraw (UC-GM-04) ────────────────────────────
-// Organizer starts each; a withdrawal's payout is released by the Treasurer
-// and verified by the Auditor (migration 0060 enforces who may do what).
+// Organizer starts each; a withdrawal's payout is released by the Treasurer,
+// which posts the settlement (migration 0082 enforces who may do what).
 
 // The member, their settlement if they withdrew now, and any withdrawal.
 router.get('/groups/:groupId/memberships/:membershipId/standing', requireAuth,
-  requireGroupRole(['owner', 'treasurer', 'auditor']),
+  requireGroupRole(['owner', 'treasurer']),
   async (req, res, next) => {
     try {
       res.json(await service.memberStanding(req.params.groupId, req.params.membershipId));
@@ -522,9 +522,9 @@ router.post('/groups/:groupId/memberships/:membershipId/withdraw', requireAuth,
   }
 );
 
-// Open withdrawals (waiting for release or verification).
+// Open withdrawals (waiting for the Treasurer to release).
 router.get('/groups/:groupId/withdrawals', requireAuth,
-  requireGroupRole(['owner', 'treasurer', 'auditor']),
+  requireGroupRole(['owner', 'treasurer']),
   async (req, res, next) => {
     try {
       res.json({ withdrawals: await service.listWithdrawals(req.params.groupId) });
@@ -540,27 +540,7 @@ router.post('/groups/:groupId/withdrawals/:id/release', requireAuth,
       await logAudit({
         groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
         action: 'released', entityType: 'withdrawal', entityId: req.params.id,
-        before: { status: 'pending_release' }, after: { status: 'released', payout: withdrawal.payout },
-      });
-      await officers.notifyRole({
-        groupId: req.params.groupId, role: 'auditor', skip: [req.member.id],
-        type: 'withdrawal.to_verify', title: 'Withdrawal to verify',
-        message: 'A withdrawal payout was released and is waiting for your verification.',
-      });
-      res.json({ withdrawal });
-    } catch (err) { next(err); }
-  }
-);
-
-router.post('/groups/:groupId/withdrawals/:id/verify', requireAuth,
-  requireGroupRole(['auditor']),
-  async (req, res, next) => {
-    try {
-      const withdrawal = await service.verifyWithdrawal(req.params.groupId, req.params.id, req.member.id);
-      await logAudit({
-        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-        action: 'verified', entityType: 'withdrawal', entityId: req.params.id,
-        before: { status: 'released' }, after: { status: 'verified', payout: withdrawal.payout },
+        before: { status: 'pending_release' }, after: { status: 'verified', payout: withdrawal.payout, posted: true },
       });
       res.json({ withdrawal });
     } catch (err) { next(err); }
@@ -588,7 +568,7 @@ router.post('/groups/:groupId/withdrawals/:id/cancel', requireAuth,
 // the Owner, or have an active loan / unresolved penalty — see
 // leaveGroup()'s comment for why.
 router.post('/groups/:groupId/leave', requireAuth,
-  requireGroupRole(['member', 'treasurer', 'auditor', 'owner']),
+  requireGroupRole(['member', 'treasurer', 'owner']),
   async (req, res, next) => {
     try {
       await service.leaveGroup(req.params.groupId, req.member.id);

@@ -98,11 +98,11 @@ export default function Penalties() {
                 </View>
                 {tab === 'active' && p.membership?.member_id === member?.id ? (
                   <Text variant="caption" color="muted" style={{ marginTop: 10 }}>
-                    Your own penalty. {waiveRole(p) === 'auditor' ? 'The Auditor waives it.' : "You can't waive it."}
+                    Your own penalty. {waiveRole(p) === 'treasurer' ? 'The Treasurer waives it.' : "You can't waive it."}
                   </Text>
                 ) : tab === 'active' && role !== waiveRole(p) ? (
                   <Text variant="caption" color="muted" style={{ marginTop: 10 }}>
-                    {waiveRole(p) === 'auditor' ? 'The Auditor waives this one.' : 'The Organizer waives this one.'}
+                    {waiveRole(p) === 'treasurer' ? 'The Treasurer waives this one.' : 'The Organizer waives this one.'}
                   </Text>
                 ) : tab === 'active' ? (
                   <Button

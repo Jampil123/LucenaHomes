@@ -1,6 +1,6 @@
 # Phase 6 — Group Expenses & the Two-Officer Model (Plan)
 
-> Status: **APPROVED — decisions settled (§7). Implementation starting with step 1.**
+> Status: **Steps 1–3 (Auditor removal) built, not yet deployed — see §9. Steps 4–5 (Expenses) next.**
 >
 > Two changes, planned together because they depend on each other:
 >
@@ -625,3 +625,45 @@ For the year, the group earned ₱18,400 in loan interest and penalties and spen
 Payments go in without waiting, money only goes out when one officer decides
 and the other releases, no officer approves their own, and every member can see
 where each peso went.
+
+---
+
+## 9. Implementation notes (steps 1–3, 2026-12-03)
+
+Built on branch `phase6-two-officers-expenses`. Not yet applied to any
+database: merging to `master` runs `0082_remove_auditor.sql` and redeploys the
+API through the existing *Deploy Supabase* workflow.
+
+**What was checked:** the migration parses with the Postgres parser (all 65
+statements and every PL/pgSQL body); every API module loads; the edge copy is
+rebuilt; the mobile and admin apps type-check with zero errors; no file in
+`apps/`, `services/`, `packages/` or `supabase/functions/` mentions the Auditor.
+**Not yet checked:** running the migration on a real database, and the flows
+end to end — run `services/api/scripts/e2e-test.js` and the §6 checklist on the
+dev project after deploying.
+
+Where the build differs from the plan above:
+
+- **The sign-off queue stays, smaller.** It no longer holds payments to confirm
+  or verify, but loans and withdrawals to release and corrections to approve
+  still need a "waiting on you" list, so `signoffs` / `verify/[key]` were kept
+  and trimmed rather than deleted (§5.3).
+- **Loan audits were deleted outright.** The approver's loan screen already
+  shows the pre-decision eligibility checks (`/loans/:id/eligibility`), so the
+  after-the-fact audit list had nothing left to add (§5.4).
+- **The Treasurer's "Received" lists** reuse the old confirm screens
+  (`contributions/confirm`, `loans/record-repayment`): posted payments with
+  warnings (amount differs, duplicate reference, no proof, proof doesn't
+  match). Tapping one opens its ledger entry with **Request correction**.
+- **Year-end:** the Organizer's single **Approve** both checks the figures
+  against the ledger and finalizes; there's no separate verify step.
+- **Disputes:** a member's "This isn't right" now notifies both officers and is
+  logged as `disputed`; the audit trail's filters are Recorded / Decisions /
+  Disputes / Reversals.
+- **Withdrawals:** release posts the settlement; the row ends as `verified`
+  (the existing "done" status).
+- **Test scripts:** `verify-m7-reversal.js` and `verify-m9-distribution.js`
+  (Auditor-only flows) were deleted; `e2e-test.js`, `load-test-50.js`, m3, m5
+  and m6 were updated. Several older scripts still point at a previous Supabase
+  project and were already out of date.
+

@@ -35,15 +35,14 @@ export function shortDate(iso: string | null) {
 export type ActionKind = 'loan' | 'member' | 'penalty' | 'gcash' | 'signoff';
 
 /** The filter pills on the Pending actions page. The Treasurer's sign-offs split into payments and releases. */
-export type ActionFilter = 'loan' | 'member' | 'penalty' | 'gcash' | 'signoff' | 'payment' | 'release';
+export type ActionFilter = 'loan' | 'member' | 'penalty' | 'gcash' | 'signoff' | 'release';
 
 export const FILTER_LABEL: Record<ActionFilter, string> = {
   loan: 'Loan requests',
   member: 'Member requests',
   penalty: 'Penalties',
   gcash: 'GCash',
-  signoff: 'Sign-offs',
-  payment: 'Payments',
+  signoff: 'Corrections',
   release: 'Releases',
 };
 
@@ -52,15 +51,14 @@ export const EMPTY_LABEL: Record<ActionFilter, string> = {
   member: 'No member requests',
   penalty: 'No penalties to review',
   gcash: 'No GCash proposal',
-  signoff: 'No sign-offs',
-  payment: 'No payments to confirm',
+  signoff: 'No corrections to approve',
   release: 'Nothing to release',
 };
 
 // Each role's pills in order; `always` show even at zero, the rest only when something's waiting.
 const ROLE_FILTERS: Record<'owner' | 'treasurer', { order: ActionFilter[]; always: ActionFilter[] }> = {
   owner: { order: ['loan', 'member', 'penalty', 'signoff', 'gcash'], always: ['loan', 'member'] },
-  treasurer: { order: ['payment', 'release', 'loan', 'signoff'], always: ['payment', 'release'] },
+  treasurer: { order: ['release', 'loan', 'penalty', 'signoff'], always: ['release'] },
 };
 
 type PendingMemberRow = { id: string; name: string; email: string | null; avatar: string | null; date: string | null; verification: string | null };
@@ -87,16 +85,15 @@ export type ActionItem = (
 
 function signoffFilter(s: SignoffItem, isOwner: boolean): ActionFilter {
   if (isOwner) return 'signoff';
-  if (s.kind === 'contribution' || s.kind === 'repayment') return 'payment';
   if (s.kind === 'loan' || s.kind === 'withdrawal') return 'release';
   return 'signoff';
 }
 
 /**
  * Everything waiting on the signed-in officer, oldest first.
- * Organizer: loan and member requests, penalties, the Treasurer's GCash proposal, their sign-offs.
- * Treasurer: the Organizer's own loan request when there's no Auditor (no self-approval) and
- * their sign-offs: payments to confirm, officer loans to review, loans and withdrawals to release.
+ * Organizer: loan and member requests, penalties, the Treasurer's GCash proposal, corrections to approve.
+ * Treasurer: the Organizer's own loan requests and penalties (no self-approval), loans and
+ * withdrawals to release, and corrections to the Organizer's own entries.
  */
 export function useOfficerActions(groupId: string) {
   const { group, membership, role } = useActiveGroup();
@@ -113,18 +110,21 @@ export function useOfficerActions(groupId: string) {
   const signoff = useSignoffQueue(groupId);
 
   // No self-approval (lending.routes.js): the Organizer decides everyone's loan but their own,
-  // which the Auditor decides — or the Treasurer when there's no Auditor (E6).
-  const hasAuditor = signoff.members.some((m) => m.status === 'active' && m.role === 'auditor');
+  // which the Treasurer decides.
   const loans = useMemo(
-    () => (pendingLoans.data ?? []).filter((l) => l.membership_id !== membership?.id && role === loanDecider(l.membership?.role, hasAuditor)),
-    [pendingLoans.data, membership?.id, role, hasAuditor],
+    () => (pendingLoans.data ?? []).filter((l) => l.membership_id !== membership?.id && role === loanDecider(l.membership?.role)),
+    [pendingLoans.data, membership?.id, role],
   );
   const members = useMemo(() => (Array.isArray(pendingMembersQ.data) ? pendingMembersQ.data : []).map(normalizePendingMember), [pendingMembersQ.data]);
-  const penalties = useMemo(() => (isOwner ? pendingPenalties.data ?? [] : []), [pendingPenalties.data, isOwner]);
+  // The Organizer waives penalties; the Treasurer waives the Organizer's own.
+  const penalties = useMemo(
+    () => (pendingPenalties.data ?? []).filter((p) => (isOwner ? true : role === 'treasurer' && p.membership?.role === 'owner')),
+    [pendingPenalties.data, isOwner, role],
+  );
   const gcashPending = isOwner && group?.treasurer_gcash_status === 'pending';
   const signoffMine = signoff.mine;
 
-  const loading = pendingLoans.loading || pendingMembersQ.loading || (isOwner && pendingPenalties.loading) || (signoff.loading && signoff.items.length === 0);
+  const loading = pendingLoans.loading || pendingMembersQ.loading || pendingPenalties.loading || (signoff.loading && signoff.items.length === 0);
 
   const refetch = () => {
     pendingLoans.refetch();
@@ -257,7 +257,7 @@ function ActionRow({ groupId, item, ctx, last, onOpen }: { groupId: string; item
           tag="Penalty review"
           title={p.membership?.members?.full_name ?? 'Member'}
           lines={[p.reason, `Applied ${whenLabel(p.created_at)}`]}
-          pill={own ? { text: 'Your own, the Auditor waives it', tone: 'muted' } : p.paid_with_contribution_id ? { text: 'Paid with a contribution', tone: 'good' } : { text: 'Unpaid', tone: 'bad' }}
+          pill={own ? { text: 'Your own, the Treasurer waives it', tone: 'muted' } : p.paid_with_contribution_id ? { text: 'Paid with a contribution', tone: 'good' } : { text: 'Unpaid', tone: 'bad' }}
           amount={formatPeso(p.amount)}
           last={last}
           compact={ctx.compact}

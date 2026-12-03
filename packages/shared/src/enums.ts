@@ -4,7 +4,6 @@
 export const MembershipRole = {
   OWNER: 'owner',
   TREASURER: 'treasurer',
-  AUDITOR: 'auditor',
   MEMBER: 'member',
 } as const;
 export type MembershipRole = (typeof MembershipRole)[keyof typeof MembershipRole];
@@ -69,5 +68,4 @@ export type PaymentMethod = (typeof PaymentMethod)[keyof typeof PaymentMethod];
 // Role helpers
 export const isOfficer = (role: MembershipRole) =>
   role === MembershipRole.OWNER ||
-  role === MembershipRole.TREASURER ||
-  role === MembershipRole.AUDITOR;
+  role === MembershipRole.TREASURER;

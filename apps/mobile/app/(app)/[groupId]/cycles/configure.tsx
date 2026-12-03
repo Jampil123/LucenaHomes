@@ -339,8 +339,7 @@ export default function ConfigureCycle() {
 
                     <View style={{ gap: 8 }}>
                       <Gate done={!!cycleDistribution && ['previewed', 'verified', 'finalized'].includes(cycleDistribution.status)} label="Year-end preview prepared" />
-                      <Gate done={!!cycleDistribution && ['verified', 'finalized'].includes(cycleDistribution.status)} label="Verified by Auditor" />
-                      <Gate done={cycleDistribution?.status === 'finalized'} label="Finalized by you" />
+                      <Gate done={cycleDistribution?.status === 'finalized'} label="Approved by you" />
                     </View>
 
                     {pending.length > 0 ? (

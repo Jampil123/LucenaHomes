@@ -3,8 +3,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import {
   Coins, Users, PiggyBank, Repeat, LifeBuoy,
-  Smartphone, ShieldCheck, SlidersHorizontal, AlertTriangle, CalendarClock, ClipboardCheck,
-  ChevronRight, Banknote, Flag, Clock, Download, ScrollText, FileText, Stamp, HandCoins, Wallet, Inbox,
+  Smartphone, ShieldCheck, SlidersHorizontal, AlertTriangle, CalendarClock,
+  ChevronRight, Clock, Download, Stamp, HandCoins, Inbox,
   ShieldQuestion, UserCog, LayoutGrid, MessageSquareWarning,
 } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
@@ -18,7 +18,7 @@ import type { GroupRole } from '@/constants/roles';
 type Item = { icon: any; label: string; to: string; replace?: boolean };
 type Section = { title: string; items: Item[] };
 
-const ROLE_NAME: Record<GroupRole, string> = { owner: 'Organizer', treasurer: 'Treasurer', auditor: 'Auditor', member: 'Member' };
+const ROLE_NAME: Record<GroupRole, string> = { owner: 'Organizer', treasurer: 'Treasurer', member: 'Member' };
 
 const SIGNOFFS: Item = { icon: Stamp, label: 'Needs your sign-off', to: 'signoffs' };
 const YEAR_END: Item = { icon: CalendarClock, label: 'Year-end', to: 'distribution/year-end' };
@@ -37,7 +37,7 @@ const ROLE_TOOLS: Record<GroupRole, Section | null> = {
       { icon: ShieldCheck, label: 'Officers', to: 'members/officers' },
       { icon: SlidersHorizontal, label: 'Cycle settings', to: 'cycles/configure' },
       { icon: AlertTriangle, label: 'Penalties', to: 'penalties' },
-      { icon: ClipboardCheck, label: 'Audit findings', to: 'audit/findings' },
+      { icon: Clock, label: 'Audit trail', to: 'audit/log' },
       PAYMENT_CHANNEL,
       YEAR_END,
       REPORTS,
@@ -47,7 +47,7 @@ const ROLE_TOOLS: Record<GroupRole, Section | null> = {
     title: 'Treasurer tools',
     items: [
       { icon: Inbox, label: 'Pending actions', to: 'actions' },
-      { icon: Inbox, label: 'Confirm contributions', to: 'contributions/confirm' },
+      { icon: Inbox, label: 'Received payments', to: 'contributions/confirm' },
       { icon: Repeat, label: 'Loan repayments', to: 'loans/record-repayment' },
       { icon: HandCoins, label: 'Release loans', to: 'loans/disburse' },
       SIGNOFFS,
@@ -55,20 +55,6 @@ const ROLE_TOOLS: Record<GroupRole, Section | null> = {
       PAYMENT_CHANNEL,
       YEAR_END,
       REPORTS,
-    ],
-  },
-  auditor: {
-    title: 'Audit tools',
-    items: [
-      { icon: ScrollText, label: 'Ledger and verification', to: 'ledger' },
-      { icon: Banknote, label: 'Loan decision audits', to: 'audit/loans' },
-      { icon: Flag, label: 'Flags and findings', to: 'audit/flags' },
-      { icon: Clock, label: 'Audit trail', to: 'audit/log' },
-      { icon: FileText, label: 'Proof review', to: 'audit/proofs' },
-      REPORTS,
-      { icon: Wallet, label: 'Members', to: 'reports/member-balances' },
-      { icon: AlertTriangle, label: 'Penalties', to: 'penalties' },
-      YEAR_END,
     ],
   },
   member: null,

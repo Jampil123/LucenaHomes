@@ -21,26 +21,21 @@ const CARD_SHADOW = {
 } as const;
 
 type Tab = 'all' | 'officers' | 'members';
-type AppointRole = 'treasurer' | 'auditor';
+type AppointRole = 'treasurer';
 type SheetRole = AppointRole | 'owner';
 
-const ROLE_LABEL: Record<GroupRole, string> = { owner: 'Organizer', treasurer: 'Treasurer', auditor: 'Auditor', member: 'Member' };
+const ROLE_LABEL: Record<GroupRole, string> = { owner: 'Organizer', treasurer: 'Treasurer', member: 'Member' };
 
 const DUTY: Record<SheetRole, string[]> = {
   owner: [
-    'Approves members and appoints officers',
-    'Decides loans and runs the cycle',
+    'Approves members and appoints the Treasurer',
+    'Decides loans, approves expenses and corrections, runs the cycle',
     'You become a regular member once you hand it over',
   ],
   treasurer: [
-    'Confirms contributions and loan repayments',
-    'Releases approved loans to members',
-    'Records walk-in payments received in person',
-  ],
-  auditor: [
-    'Confirms contributions and repayments, like other officers',
-    'Verifies reversal requests before they’re finalized',
-    'Verifies the year-end distribution before the Organizer finalizes it',
+    'Holds the cash and checks every payment that comes in',
+    'Releases approved loans and records group expenses',
+    'Decides the Organizer’s own loans, penalties and corrections',
   ],
 };
 
@@ -98,21 +93,11 @@ export default function MembersOfficers() {
 
   const owner = roster.find((m) => m.role === 'owner') ?? null;
   const treasurer = roster.find((m) => m.role === 'treasurer') ?? null;
-  const auditor = roster.find((m) => m.role === 'auditor') ?? null;
-  const totalHeads = roster.reduce((s, m) => s + m.heads, 0);
-  const sheetHolder = sheetRole === 'treasurer' ? treasurer : sheetRole === 'auditor' ? auditor : null;
-  const officerCount = [owner, treasurer, auditor].filter(Boolean).length;
+  const sheetHolder = sheetRole === 'treasurer' ? treasurer : null;
 
-  // Staffing-level segregation: does one member hold 2+ of the 3 seats?
-  const filledSlots = [owner, treasurer, auditor].filter((m): m is GroupMember => !!m);
-  const distinctHolders = new Set(filledSlots.map((m) => m.member_id));
-  const doubled = distinctHolders.size < filledSlots.length;
-
-  const control = !auditor
-    ? { pass: false, t1: 'No one can verify postings right now', t2: 'Payments recorded by the Treasurer will stay unposted until an Auditor is appointed.' }
-    : doubled
-    ? { pass: false, t1: 'One person records and verifies', t2: 'Someone holds two officer seats, so they can end up approving their own postings. Workable for a small group, but worth knowing.' }
-    : { pass: true, t1: 'Recorder and approver are different people', t2: "Every posting is recorded by one officer and verified by another, as the group's rules require." };
+  const control = !treasurer
+    ? { pass: false, t1: 'No one can receive money right now', t2: 'Contributions, repayments and loan releases open once a Treasurer is appointed.' }
+    : { pass: true, t1: 'Two officers check each other', t2: 'The Organizer decides and the Treasurer releases. Neither approves anything of their own.' };
 
   async function onRevoke() {
     if (!revoking) return;
@@ -144,11 +129,10 @@ export default function MembersOfficers() {
   // An officer opens their seat (to revoke); a member can only fill an empty seat.
   function onPressPerson(m: GroupMember) {
     if (m.role === 'owner') return;
-    if (m.role === 'treasurer' || m.role === 'auditor') return setSheetRole(m.role);
-    const open = ([['treasurer', treasurer], ['auditor', auditor]] as const).filter(([, holder]) => !holder);
-    if (!open.length) return Alert.alert(name(m), 'Both officer seats are filled. Revoke one first to appoint someone else.');
+    if (m.role === 'treasurer') return setSheetRole('treasurer');
+    if (treasurer) return Alert.alert(name(m), 'The Treasurer seat is filled. Revoke it first to appoint someone else.');
     Alert.alert(name(m), 'Appoint as', [
-      ...open.map(([role]) => ({ text: `Make ${ROLE_LABEL[role]}`, onPress: () => onAppoint(m.member_id, role) })),
+      { text: 'Make Treasurer', onPress: () => onAppoint(m.member_id, 'treasurer') },
       { text: 'Cancel', style: 'cancel' as const },
     ]);
   }
@@ -191,8 +175,8 @@ export default function MembersOfficers() {
                     <ChevronRight size={16} color={semantic.textMuted} />
                   </Pressable>
 
-                  {(['treasurer', 'auditor'] as AppointRole[]).map((role) => {
-                    const holder = role === 'treasurer' ? treasurer : auditor;
+                  {(['treasurer'] as AppointRole[]).map((role) => {
+                    const holder = treasurer;
                     if (!holder) {
                       const eligibleCount = roster.filter((m) => m.members?.verification_status === 'verified').length;
                       return (
@@ -201,7 +185,7 @@ export default function MembersOfficers() {
                           <View style={{ flex: 1 }}>
                             <Text style={{ fontSize: 13, fontFamily: 'Poppins_500Medium', color: intent.danger.text }}>Not appointed</Text>
                             <Text variant="caption" color="secondary" style={{ marginTop: 4, lineHeight: 16 }}>
-                              {role === 'auditor' ? 'Nothing can be verified until this is filled — payments will sit unposted.' : 'Nothing can be recorded until this is filled.'}
+                              Nothing can be paid in or released until this is filled.
                             </Text>
                             <View style={{ marginTop: 9, backgroundColor: intent.danger.base, alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 12, borderRadius: 10 }}>
                               <Text style={{ fontSize: 11.5, fontFamily: 'Poppins_600SemiBold', color: '#fff' }}>Appoint {ROLE_LABEL[role].toLowerCase()} · {eligibleCount} eligible</Text>
@@ -278,7 +262,7 @@ export default function MembersOfficers() {
                 <Text style={{ fontSize: 17, fontFamily: 'Poppins_700Bold', color: semantic.textPrimary }}>
                   {sheetRole === 'owner' ? 'Hand over Organizer role'
                     : sheetHolder ? ROLE_LABEL[sheetRole as GroupRole]
-                    : `Appoint ${sheetRole === 'auditor' ? 'an Auditor' : 'a Treasurer'}`}
+                    : 'Appoint a Treasurer'}
                 </Text>
               </View>
               <Pressable onPress={() => setSheetRole(null)} hitSlop={8}><X size={20} color={semantic.textSecondary} /></Pressable>
@@ -287,7 +271,7 @@ export default function MembersOfficers() {
             {sheetRole ? (
               <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 20 }}>
                 <View style={[{ backgroundColor: semantic.surface, borderRadius: 16, padding: 15, gap: 6 }, CARD_SHADOW]}>
-                  <Text variant="overline" color="muted" style={{ marginBottom: 3 }}>What {sheetRole === 'owner' ? 'the Organizer' : sheetRole === 'auditor' ? 'an Auditor' : 'a Treasurer'} does</Text>
+                  <Text variant="overline" color="muted" style={{ marginBottom: 3 }}>What {sheetRole === 'owner' ? 'the Organizer' : 'a Treasurer'} does</Text>
                   {DUTY[sheetRole].map((d) => (
                     <Text key={d} variant="caption" color="secondary" style={{ lineHeight: 17 }}>· {d}</Text>
                   ))}

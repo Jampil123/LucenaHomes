@@ -245,20 +245,17 @@ export function suspendMembership(groupId: string, membershipId: string, reason:
 export function reactivateMembership(groupId: string, membershipId: string) {
   return api.post(`/api/groups/${groupId}/memberships/${membershipId}/reactivate`);
 }
-/** POST — Organizer starts it; the Treasurer releases the payout, the Auditor verifies. */
+/** POST — Organizer starts it; the Treasurer releases the payout, which posts the settlement. */
 export function startWithdrawal(groupId: string, membershipId: string, note?: string) {
   return api.post<{ withdrawal: Withdrawal }>(`/api/groups/${groupId}/memberships/${membershipId}/withdraw`, { note });
 }
-/** GET — withdrawals waiting for release or verification. Officers. */
+/** GET — withdrawals waiting for the Treasurer to release. Officers. */
 export async function listWithdrawals(groupId: string) {
   const res = await api.get<{ withdrawals: Withdrawal[] }>(`/api/groups/${groupId}/withdrawals`);
   return res.withdrawals ?? [];
 }
 export function releaseWithdrawal(groupId: string, id: string) {
   return api.post<{ withdrawal: Withdrawal }>(`/api/groups/${groupId}/withdrawals/${id}/release`);
-}
-export function verifyWithdrawal(groupId: string, id: string) {
-  return api.post<{ withdrawal: Withdrawal }>(`/api/groups/${groupId}/withdrawals/${id}/verify`);
 }
 /** POST — Organizer, before the cash is released. */
 export function cancelWithdrawal(groupId: string, id: string, reason: string) {
@@ -273,7 +270,7 @@ export function rejectMember(groupId: string, memberId: string, reason?: string)
 export function setMemberRole(groupId: string, memberId: string, role: GroupRole) {
   return api.patch(`/api/groups/${groupId}/members/${memberId}/role`, { role });
 }
-/** Organizer: take the Treasurer or Auditor role away — they stay as a regular member and leave the officers' chat. */
+/** Organizer: take the Treasurer role away — they stay as a regular member and leave the officers' chat. */
 export function revokeOfficer(groupId: string, memberId: string) {
   return api.post(`/api/groups/${groupId}/members/${memberId}/revoke`, {});
 }

@@ -20,7 +20,7 @@ import { useChatOverview } from '@/features/chat/chatOverview';
 import { useMemberDirectory, usePrefetchConversations } from '@/features/chat/chatCache';
 import { PillFilters } from '@/components/shared/PillFilters';
 
-const ROLE_LABEL: Record<GroupRole, string> = { owner: 'Organizer', treasurer: 'Treasurer', auditor: 'Auditor', member: 'Member' };
+const ROLE_LABEL: Record<GroupRole, string> = { owner: 'Organizer', treasurer: 'Treasurer', member: 'Member' };
 
 /** Compact relative time — "2d", "1h", "6h", "1w" — matching a chat-list convention. */
 function timeAgo(iso: string): string {
@@ -302,7 +302,7 @@ export default function Messages() {
           left={<IconTile icon={Users} bg={semantic.surfaceAlt} color={semantic.brandDark} />}
           title="Officers room"
           time={latestOfficers ? timeAgo(latestOfficers.created_at) : undefined}
-          subtitle="Organizer, Treasurer & Auditor"
+          subtitle="Organizer & Treasurer"
           preview={preview}
           unread={unread}
           onPress={() => go('chat/officers')}

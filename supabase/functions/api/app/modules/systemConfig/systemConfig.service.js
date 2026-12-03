@@ -10,7 +10,7 @@ import { TEMPLATE_DEFS, getSetting, setSetting } from '../../lib/systemConfig.js
  * system_audit_log.
  */
 
-const OFFICER_ROLES = ['owner', 'treasurer', 'auditor'];
+const OFFICER_ROLES = ['owner', 'treasurer'];
 const POLICY_KINDS = ['terms', 'privacy', 'community'];
 
 class ValidationError extends Error {}

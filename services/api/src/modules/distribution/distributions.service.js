@@ -37,7 +37,7 @@ async function ledgerCheck(distributionId) {
   return { totals, members, matches: !totals.some((t) => t.differs) && members.length === 0 };
 }
 
-// A1: the Auditor sends it back with notes. It stays as a 'returned' record so the
+// A1: the Organizer sends it back with notes. It stays as a 'returned' record so the
 // Treasurer sees why; preparing again builds a new draft beside it.
 async function returnDistribution({ distributionId, memberId, reason }) {
   const now = new Date().toISOString();
@@ -78,7 +78,7 @@ async function estimate(groupId) {
   return { totals, members };
 }
 
-// Draft -> 'previewed'; the Auditor is notified by the route.
+// Draft -> 'previewed'; the Organizer is notified by the route.
 async function submitDistribution({ distributionId, actorId }) {
   const { data, error } = await supabase.rpc('submit_distribution', {
     p_distribution_id: distributionId,
@@ -88,9 +88,9 @@ async function submitDistribution({ distributionId, actorId }) {
   return data;
 }
 
-// Auditor verifies a previewed distribution — proceeds to the Owner for
-// final approval (TC-027). finalize_distribution (migration 0028) requires
-// this status, not just 'previewed'.
+// Marks a previewed distribution checked against the ledger — done by the
+// Organizer as part of approving it (migration 0082).
+// finalize_distribution requires this status, not just 'previewed'.
 async function verifyDistribution({ distributionId, verifiedBy, notes }) {
   const { data, error } = await supabase
     .from('distributions')
@@ -103,20 +103,6 @@ async function verifyDistribution({ distributionId, verifiedBy, notes }) {
     })
     .eq('id', distributionId)
     .eq('status', 'previewed')
-    .select()
-    .single();
-  if (error) throw error;
-  return data;
-}
-
-// The Auditor takes their verification back before the Organizer finalizes — the preview returns to 'previewed'.
-async function unverifyDistribution({ distributionId, memberId }) {
-  const { data, error } = await supabase
-    .from('distributions')
-    .update({ status: 'previewed', verified_by: null, verified_at: null, verify_notes: null, updated_at: new Date().toISOString() })
-    .eq('id', distributionId)
-    .eq('status', 'verified')
-    .eq('verified_by', memberId)
     .select()
     .maybeSingle();
   if (error) throw error;
@@ -374,7 +360,6 @@ module.exports = {
   returnDistribution,
   estimate,
   verifyDistribution,
-  unverifyDistribution,
   listDistributions,
   getDistribution,
   getAllocations,

@@ -102,7 +102,7 @@ export default function MyLoan() {
   const cancel = useCancelLoan(groupId!);
 
   // listLoans only self-scopes server-side when role === 'member' — for
-  // owner/treasurer/auditor it returns the whole group's loans, so filter here
+  // officers it returns the whole group's loans, so filter here
   // to guarantee this page only ever shows the caller's own loans.
   const rows = (allLoans.data ?? []).filter((l) => l.membership_id === membership?.id);
   // Narrowed to the one loan the hub opened, so everything below works as before.

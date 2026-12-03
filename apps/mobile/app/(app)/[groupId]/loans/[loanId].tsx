@@ -15,11 +15,11 @@ import { useActiveCycle } from '@/features/cycles/cycles.hooks';
 import { useLoan, useLoans, useLoanEligibility } from '@/features/lending/lending.hooks';
 import { useLoanDecision, loanName } from '@/features/lending/LoanDecisionSheet';
 import { totalInterest } from '@/features/lending/remainingInterest';
-import { getMemberStanding, listMembers } from '@/api/groups';
+import { getMemberStanding } from '@/api/groups';
 import { loanDecider } from '@/features/signoff/signoff';
 import { headLabel } from '@/api/lending';
 
-const ROLE_NAME: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', auditor: 'Auditor', member: 'Member' };
+const ROLE_NAME: Record<string, string> = { owner: 'Organizer', treasurer: 'Treasurer', member: 'Member' };
 
 function longDate(iso: string | null | undefined) {
   if (!iso) return '—';
@@ -84,8 +84,6 @@ export default function LoanRequest() {
     [groupId, loan?.membership_id],
   );
   const decision = useLoanDecision(groupId!, { onDecided: () => goBack(router) });
-  const roster = useQuery(() => listMembers(groupId!), [groupId]);
-  const hasAuditor = (roster.data ?? []).some((m) => m.role === 'auditor');
 
   if (!loan) {
     return (
@@ -100,8 +98,8 @@ export default function LoanRequest() {
 
   const pending = loan.status === 'pending';
   const own = loan.membership_id === membership?.id;
-  // No self-approval: the Organizer decides members' loans, the Auditor the Organizer's own (E6).
-  const decider = loanDecider(loan.membership?.role, hasAuditor);
+  // No self-approval: the Organizer decides loans, the Treasurer the Organizer's own.
+  const decider = loanDecider(loan.membership?.role);
   const canDecide = pending && !own && role === decider;
 
   const principal = Number(loan.principal);

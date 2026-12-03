@@ -6,10 +6,11 @@
  * The ledger is append-only (UPDATE/DELETE blocked by DB triggers), so nothing
  * is ever edited or deleted — corrections are made by posting an OPPOSING entry.
  *
- *  - reversal requests: a 3-step chain — Treasurer/Owner initiates (reason
- *    required, nothing posted yet) -> Auditor verifies or rejects -> Owner
- *    finalizes, which is the only step that actually posts the reversing
- *    entry.
+ *  - reversal requests: one officer requests a correction (reason required,
+ *    nothing posted yet) -> the other officer approves or rejects it.
+ *    Approving is the only step that posts the reversing entry. The
+ *    Treasurer approves corrections to the Organizer's own entries and
+ *    requests every other one, which the Organizer approves (migration 0082).
  *  - adjustment: posts a manual credit/debit with a reason (owner/treasurer),
  *    immediately — this bypasses the proof+approval cycle every other
  *    financial event goes through, so treat it as a break-glass tool and
@@ -17,8 +18,7 @@
  */
 import { api } from './client';
 import type { Money } from '../lib/money';
-import type { AuditLogEntry, FlaggableEntityType } from './auditLog';
-import type { FlaggedRecord } from './flags';
+import type { AuditLogEntry, RecordEntityType } from './auditLog';
 
 export type LedgerDirection = 'credit' | 'debit';
 
@@ -86,10 +86,10 @@ export interface ReversalRequest {
 }
 
 /**
- * POST — the Treasurer starts a reversal request. `reason` is
- * required. Does NOT post anything to the ledger yet — see verify/finalize
- * below. Throws ApiError 409 if the entry already has an active/completed
- * reversal request.
+ * POST — an officer requests a correction. `reason` is required. Does NOT
+ * post anything to the ledger yet — the other officer approves it
+ * (finalizeReversal). Throws ApiError 409 if the entry already has an
+ * active/completed reversal request, 403 if it's the other officer's to request.
  */
 export function initiateReversal(groupId: string, entryId: string, reason: string) {
   return api.post<{ message: string; request: ReversalRequest }>(
@@ -104,15 +104,7 @@ export async function listReversalRequests(groupId: string, status?: ReversalReq
   return res.requests;
 }
 
-/** POST — Auditor verifies a pending request; proceeds to the Owner for final approval. */
-export function verifyReversal(groupId: string, requestId: string, notes?: string) {
-  return api.post<{ message: string; request: ReversalRequest }>(
-    `/api/groups/${groupId}/reversal-requests/${requestId}/verify`,
-    { notes },
-  );
-}
-
-/** POST — reject with a required reason: the Auditor while pending verification, the Organizer once verified. */
+/** POST — the approving officer rejects with a required reason. Nothing is posted. */
 export function rejectReversal(groupId: string, requestId: string, reason?: string) {
   return api.post<{ message: string; request: ReversalRequest }>(
     `/api/groups/${groupId}/reversal-requests/${requestId}/reject`,
@@ -120,12 +112,7 @@ export function rejectReversal(groupId: string, requestId: string, reason?: stri
   );
 }
 
-/** POST — the officer who verified takes it back while it still waits for the Organizer; it returns to pending verification. */
-export function unverifyReversal(groupId: string, requestId: string) {
-  return api.post<{ message: string; request: ReversalRequest }>(`/api/groups/${groupId}/reversal-requests/${requestId}/unverify`);
-}
-
-/** POST — the Organizer approves a verified request. This is the step that posts the reversing entry and undoes the record behind it. */
+/** POST — the approving officer approves the request. This is the step that posts the reversing entry and undoes the record behind it. */
 export function finalizeReversal(groupId: string, requestId: string) {
   return api.post<{ message: string; request: ReversalRequest; reversalEntry: LedgerEntry }>(
     `/api/groups/${groupId}/reversal-requests/${requestId}/finalize`,
@@ -149,13 +136,37 @@ export function entryRef(e: { entry_no?: number | null }) {
   return e.entry_no ? `LE-${1000 + e.entry_no}` : 'Entry';
 }
 
+/** A short summary of the record behind a ledger entry (server: lib/recordSummaries.js). */
+export interface RecordSummary {
+  /** "Contribution", "Loan repayment", "Loan release", "Loan"... */
+  kind: string;
+  /** Whose record it is (payer / borrower). */
+  name: string | null;
+  amount: Money | null;
+  status: string | null;
+  posted_at: string | null;
+  channel: string | null;
+  reference: string | null;
+  /** Contribution/repayment: who recorded it. Loan: who approved it. */
+  recorded_by: string | null;
+  /** Loan: who released it. Older contributions/repayments: who verified them. */
+  verified_by: string | null;
+  /** Repayments and loans: the loan's number (LN via loanRef). */
+  loan_no?: number | null;
+  /** The ledger posting this record produced (LE number via entryRef), once posted. */
+  entry_no?: number | null;
+  /** Repayments only: how the amount splits. */
+  principal?: Money | null;
+  interest?: Money | null;
+}
+
 export interface LedgerEntryDetail {
   entry: LedgerEntry;
-  /** What a flag on this entry points at (the record behind it); null for entries with no source record. */
-  entity_type: FlaggableEntityType | null;
+  /** The kind of record behind the entry; null for entries with no source record. */
+  entity_type: RecordEntityType | null;
   /** The record behind the entry (for older repayment entries, the payment rather than the loan). */
   source_id: string | null;
-  record: FlaggedRecord | null;
+  record: RecordSummary | null;
   reversed_by: { id: string; entry_no: number; posted_at: string } | null;
   /** Signed URL of the payment proof behind the entry, if any. */
   proof_url: string | null;

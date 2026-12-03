@@ -31,13 +31,7 @@ import {
   rejectLoan,
   submitRepayment,
   listRepayments,
-  confirmRepayment,
-  confirmRepaymentReceipt,
-  verifyRepayment,
   disputeRepayment,
-  reviewLoan,
-  verifyLoanRelease,
-  rejectRepayment,
   type ApplyLoanInput,
   type LoanStatus,
   type LoanPaymentStatus,
@@ -119,7 +113,7 @@ export function useCancelLoan(groupId: string) {
   return useAction((loanId: string) => cancelLoan(groupId, loanId));
 }
 
-/** Submit a repayment claim + proof — the borrower's own, or an officer recording on the borrower's behalf. Needs a different officer to confirmRepayment(). */
+/** Submit a repayment — the borrower's own, or an officer recording on the borrower's behalf. It posts right away. */
 export function useSubmitRepayment(groupId: string) {
   return useAction((loanId: string, input: SubmitRepaymentInput) =>
     submitRepayment(groupId, loanId, input),
@@ -140,30 +134,7 @@ export function useRepayments(groupId: string, status?: LoanPaymentStatus) {
   return useQuery(fn, [groupId, status], { table: 'loan_payments' });
 }
 
-export function useConfirmRepayment(groupId: string) {
-  return useAction((paymentId: string) => confirmRepayment(groupId, paymentId));
-}
-
-export function useRejectRepayment(groupId: string) {
-  return useAction((paymentId: string, reason?: string) => rejectRepayment(groupId, paymentId, reason));
-}
-
-export function useConfirmRepaymentReceipt(groupId: string) {
-  return useAction((paymentId: string) => confirmRepaymentReceipt(groupId, paymentId));
-}
-
-export function useVerifyRepayment(groupId: string) {
-  return useAction((paymentId: string) => verifyRepayment(groupId, paymentId));
-}
-
 export function useDisputeRepayment(groupId: string) {
   return useAction((paymentId: string, note?: string) => disputeRepayment(groupId, paymentId, note));
 }
 
-export function useReviewLoan(groupId: string) {
-  return useAction((loanId: string, cleared: boolean, note?: string) => reviewLoan(groupId, loanId, cleared, note));
-}
-
-export function useVerifyLoanRelease(groupId: string) {
-  return useAction((loanId: string) => verifyLoanRelease(groupId, loanId));
-}

@@ -1,11 +1,12 @@
 // services/api/src/modules/ledger/ledger.service.js
 // KapitPondo — Ledger corrections service (M7, FINAL)
 //
-// Reversal workflow (UC-LG-01..03): the Treasurer starts a request (nothing
-// posted yet) -> the Auditor verifies or rejects it -> the Organizer approves
-// or rejects it. Approving (approve_reversal, migration 0063) is the only
-// point the reversing entry is posted, and it undoes the record behind it.
-// The append-only ledger is untouched until then.
+// Reversal workflow (UC-LG-01..03, migration 0082): one officer requests a
+// correction (nothing posted yet), the other approves or rejects it. Nobody
+// approves a correction to their own transaction, so the Treasurer approves
+// corrections to the Organizer's entries and requests every other one, which
+// the Organizer approves. Approving (approve_reversal) is the only point the
+// reversing entry is posted, and it undoes the record behind it.
 
 const supabase = require('../../config/supabase');
 const { notify } = require('../../lib/notifications');
@@ -42,10 +43,25 @@ async function getEntry(id) {
   return data;
 }
 
-async function initiateReversal({ entryId, groupId, reason, initiatedBy }) {
+// Who approves a correction to this entry: the Treasurer for the Organizer's
+// own entries, the Organizer for everything else (reversal_approver_role).
+async function approverRoleFor(entry) {
+  if (!entry.membership_id) return 'owner';
+  const { data, error } = await supabase.from('memberships').select('role').eq('id', entry.membership_id).maybeSingle();
+  if (error) throw error;
+  return officers.otherOfficer(data?.role);
+}
+
+async function initiateReversal({ entryId, groupId, reason, initiatedBy, initiatorRole }) {
   const entry = await getEntry(entryId);
   const block = await rpc409('reversal_block', { p_entry_id: entryId });
   if (block) throw conflict(block);
+
+  const approverRole = await approverRoleFor(entry);
+  const requesterRole = officers.otherOfficer(approverRole);
+  if (initiatorRole !== requesterRole) {
+    throw Object.assign(new Error(`The ${officers.roleLabel(requesterRole)} requests this correction, and the ${officers.roleLabel(approverRole)} approves it.`), { status: 403 });
+  }
 
   const { data: existing, error: eErr } = await supabase
     .from('ledger_reversal_requests')
@@ -56,19 +72,24 @@ async function initiateReversal({ entryId, groupId, reason, initiatedBy }) {
   if (eErr) throw eErr;
   if (existing.length) throw conflict('This entry already has a reversal in progress');
 
+  // Straight to "waiting for approval": there's no verify step any more.
+  const now = new Date().toISOString();
   const { data, error } = await supabase
     .from('ledger_reversal_requests')
-    .insert({ group_id: groupId, entry_id: entryId, reason, initiated_by: initiatedBy })
+    .insert({
+      group_id: groupId, entry_id: entryId, reason, initiated_by: initiatedBy,
+      status: 'verified', verified_by: initiatedBy, verified_at: now,
+    })
     .select()
     .single();
   if (error) throw error;
 
   await officers.notifyRole({
-    groupId, role: 'auditor', skip: [initiatedBy],
-    type: 'reversal.to_verify', title: 'Reversal to verify',
+    groupId, role: approverRole, skip: [initiatedBy],
+    type: 'reversal.to_approve', title: 'Correction to approve',
     message: `${await entryLabel(entry)}. Reason: ${reason}`,
   });
-  return data;
+  return { request: data, approverRole };
 }
 
 const REQUEST_NAMES = 'initiator:members!initiated_by(full_name), verifier:members!verified_by(full_name), rejecter:members!rejected_by(full_name), finalizer:members!finalized_by(full_name)';
@@ -91,71 +112,21 @@ async function getReversalRequest(id) {
   return data;
 }
 
-// Why the caller may not verify/reject this reversal, or null if they may. The
-// Auditor reviews reversals, but never a correction to their own transaction;
-// when the entry is the Auditor's own, another officer who didn't request the
-// reversal reviews it instead so it can't sit unreviewed.
-async function reversalReviewBlock({ requestId, groupId, memberId, membershipId, role }) {
-  const request = await getReversalRequest(requestId);
-  if (request.group_id !== groupId) return 'Reversal request does not belong to this group';
+// Why the caller may not decide (approve/reject) this reversal, or null if they may.
+async function reversalDecisionBlock({ request, memberId, membershipId, role }) {
   const entry = await getEntry(request.entry_id);
   if (entry.membership_id && entry.membership_id === membershipId) {
-    return 'You cannot review a correction to your own transaction';
+    return 'You cannot decide a correction to your own transaction';
   }
-  if (role === 'auditor') return null;
-
-  let entryRole = null;
-  if (entry.membership_id) {
-    const { data } = await supabase.from('memberships').select('role').eq('id', entry.membership_id).maybeSingle();
-    entryRole = data?.role ?? null;
-  }
-  if (entryRole !== 'auditor') return 'Only the Auditor reviews reversals';
-  if (request.initiated_by === memberId) return 'You cannot review a correction you requested';
+  if (request.initiated_by === memberId) return 'You cannot decide a correction you requested';
+  const approverRole = await approverRoleFor(entry);
+  if (role !== approverRole) return `Only the ${officers.roleLabel(approverRole)} can decide this correction`;
   return null;
 }
 
-async function verifyReversal({ requestId, verifiedBy, notes }) {
-  const { data, error } = await supabase
-    .from('ledger_reversal_requests')
-    .update({
-      status: 'verified',
-      verified_by: verifiedBy,
-      verified_at: new Date().toISOString(),
-      verify_notes: notes ?? null,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', requestId)
-    .eq('status', 'pending_verification')
-    .select()
-    .maybeSingle();
-  if (error) throw error;
-  if (data) {
-    await officers.notifyRole({
-      groupId: data.group_id, role: 'owner', skip: [verifiedBy, data.initiated_by],
-      type: 'reversal.to_approve', title: 'Reversal to approve',
-      message: `${await entryLabel(await getEntry(data.entry_id))}. Verified by the Auditor.`,
-    });
-  }
-  return data;
-}
-
-// The verifier takes their verification back before the Organizer decides — the request returns to the Auditor's queue.
-async function unverifyReversal({ requestId, memberId }) {
-  const { data, error } = await supabase
-    .from('ledger_reversal_requests')
-    .update({ status: 'pending_verification', verified_by: null, verified_at: null, verify_notes: null, updated_at: new Date().toISOString() })
-    .eq('id', requestId)
-    .eq('status', 'verified')
-    .eq('verified_by', memberId)
-    .select()
-    .maybeSingle();
-  if (error) throw error;
-  return data;
-}
-
-// Rejected by the Auditor (while pending verification) or the Organizer (once
-// verified) — nothing is posted, and the Treasurer who started it hears why.
-async function rejectReversal({ requestId, rejectedBy, reason, fromStatus }) {
+// Rejected by the approving officer — nothing is posted, and the officer who
+// requested it hears why.
+async function rejectReversal({ requestId, rejectedBy, reason }) {
   const { data, error } = await supabase
     .from('ledger_reversal_requests')
     .update({
@@ -166,7 +137,7 @@ async function rejectReversal({ requestId, rejectedBy, reason, fromStatus }) {
       updated_at: new Date().toISOString(),
     })
     .eq('id', requestId)
-    .eq('status', fromStatus)
+    .in('status', ['pending_verification', 'verified'])
     .select()
     .maybeSingle();
   if (error) throw error;
@@ -220,7 +191,7 @@ async function postAdjustment({ groupId, membershipId, direction, amount, reason
   return data;
 }
 
-// Ledger source_type -> the entity type flags and the audit trail use for that record.
+// Ledger source_type -> the entity type the audit trail uses for that record.
 const SOURCE_ENTITY = { contribution: 'contribution', loan_payment: 'loan_payment', loan: 'loan_disbursement', expense: 'expense' };
 
 /**
@@ -229,7 +200,7 @@ const SOURCE_ENTITY = { contribution: 'contribution', loan_payment: 'loan_paymen
  * that reversed it if any, and the audit trail on both (oldest first).
  */
 async function entryDetail({ groupId, entryId }) {
-  const { recordSummaries } = require('../flags/flags.service');
+  const { recordSummaries } = require('../../lib/recordSummaries');
   const { withSubjects } = require('../../lib/auditSubjects');
   const { data: entry, error } = await supabase
     .from('ledger_entries')
@@ -296,9 +267,7 @@ module.exports = {
   initiateReversal,
   listReversalRequests,
   getReversalRequest,
-  reversalReviewBlock,
-  unverifyReversal,
-  verifyReversal,
+  reversalDecisionBlock,
   rejectReversal,
   finalizeReversal,
   postAdjustment,

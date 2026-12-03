@@ -1,6 +1,5 @@
 // Live verification that proof_url gets exchanged for a viewable signed URL
-// on contributions and loan repayments — the fix for "let the
-// auditor view the submitted proof."
+// on contributions and loan repayments, so officers can view the submitted proof.
 const { createClient } = require('@supabase/supabase-js');
 
 const SUPABASE_URL = 'https://tnecppmzzuaticisnrsd.supabase.co';
