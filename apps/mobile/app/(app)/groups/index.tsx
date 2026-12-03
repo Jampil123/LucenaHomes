@@ -4,6 +4,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Plus, X, Users, UserPlus, Bell } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
+import { Avatar } from '@/components/ui/Avatar';
 import { GroupCard } from '@/components/shared/GroupCard';
 import { SystemAnnouncements } from '@/components/shared/SystemAnnouncements';
 import { Wordmark, LogoMark } from '@/components/shared/ScreenHeader';
@@ -16,11 +17,6 @@ import { CoachMark, type TargetRect } from '@/features/onboarding/CoachMark';
 import { useOnboardingFlag } from '@/features/onboarding/useOnboardingFlag';
 
 type TourStep = 'fab' | 'create' | null;
-
-function initialsOf(name?: string | null) {
-  if (!name) return 'K';
-  return name.trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase() || 'K';
-}
 
 export default function GroupsDashboard() {
   const router = useRouter();
@@ -123,11 +119,8 @@ export default function GroupsDashboard() {
           ) : null}
         </Pressable>
 
-        <Pressable
-          onPress={() => router.push('/(app)/groups/profile' as any)}
-          style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: semantic.brand, alignItems: 'center', justifyContent: 'center' }}
-        >
-          <Text style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>{initialsOf(member?.full_name)}</Text>
+        <Pressable onPress={() => router.push('/(app)/groups/profile' as any)} hitSlop={6} accessibilityLabel="Your profile">
+          <Avatar name={member?.full_name} uri={member?.avatar_url} size={38} />
         </Pressable>
       </View>
 

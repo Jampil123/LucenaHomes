@@ -138,11 +138,13 @@ export default function CreateGroup() {
                   placeholder="ABC-123-XYZ"
                   placeholderTextColor={semantic.textMuted}
                   autoCapitalize="characters"
-                  style={[inputStyle, typography.body, { flex: 1, height: 56 }]}
+                  // minWidth 0: a web input won't shrink below its default width otherwise, which pushed the button off narrow screens.
+                  style={[inputStyle, typography.body, { flex: 1, minWidth: 0, height: 56 }]}
                 />
                 <Pressable
                   onPress={() => setFundCode(generateCode())}
-                  style={{ height: 56, paddingHorizontal: 20, backgroundColor: semantic.surfaceAlt, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}
+                  accessibilityLabel="Generate a new group code"
+                  style={{ width: 56, height: 56, flexShrink: 0, backgroundColor: semantic.surfaceAlt, borderRadius: 12, alignItems: 'center', justifyContent: 'center' }}
                 >
                   <RefreshCw size={22} color={semantic.textPrimary} />
                 </Pressable>
