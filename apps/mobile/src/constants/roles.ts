@@ -27,6 +27,10 @@ export type Capability =
   | 'previewDistribution'
   | 'finalizeDistribution'
   | 'cancelDistribution'
+  // expenses
+  | 'viewExpenses'
+  | 'recordExpense'
+  | 'approveExpense'
   // reporting
   | 'viewReports'
   | 'viewFundSummary'
@@ -59,6 +63,10 @@ export const CAPABILITY_ROLES: Record<Capability, GroupRole[]> = {
   previewDistribution: ['treasurer'],
   finalizeDistribution: ['owner'],
   cancelDistribution: ['owner', 'treasurer'],
+
+  viewExpenses: ALL_ROLES,
+  recordExpense: ['treasurer'],
+  approveExpense: ['owner'],
 
   viewReports: ['owner', 'treasurer'],
   viewFundSummary: ALL_ROLES,

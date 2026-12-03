@@ -8,6 +8,7 @@ import supabase from '../config/supabase.js';
 
 const CONTRIBUTION_SELECT = 'id, amount, status, ledger_entry:ledger_entries!ledger_entry_id(entry_no), payment_method, external_reference, created_at, recorder:members!recorded_by(full_name), approver:members!approved_by(full_name), memberships!membership_id(members!member_id(full_name))';
 const PAYMENT_SELECT = 'id, amount, principal_portion, interest_portion, status, ledger_entry:ledger_entries!ledger_entry_id(entry_no), payment_method, external_reference, created_at, recorder:members!recorded_by(full_name), verifier:members!approved_by(full_name), loans(loan_no, membership:memberships!membership_id(members!member_id(full_name)))';
+const EXPENSE_SELECT = 'id, amount, status, payment_method, external_reference, payee_name, created_at, approved_at, ledger_entry:ledger_entries!ledger_entry_id(entry_no), recorder:members!recorded_by(full_name), approver:members!approved_by(full_name), payee:memberships!payee_membership_id(members!member_id(full_name))';
 const LOAN_SELECT = 'id, loan_no, principal, approved_principal, status, applied_at, disbursed_at, approver:members!approved_by(full_name), disburser:members!disbursed_by(full_name), membership:memberships!membership_id(members!member_id(full_name))';
 
 // One lookup per entity type for the whole list, not per item. Takes any
@@ -53,6 +54,18 @@ async function recordSummaries(items) {
       amount: l.approved_principal ?? l.principal, status: l.status,
       posted_at: l.disbursed_at ?? l.applied_at, channel: null, reference: null,
       recorded_by: l.approver?.full_name ?? null, verified_by: l.disburser?.full_name ?? null,
+    }));
+  }
+
+  const expenseIds = ids('expense');
+  if (expenseIds.length) {
+    const { data, error } = await supabase.from('expenses').select(EXPENSE_SELECT).in('id', expenseIds);
+    if (error) throw error;
+    data.forEach((x) => byId.set(x.id, {
+      kind: 'Expense', name: x.payee_name ?? x.payee?.members?.full_name ?? null, amount: x.amount, status: x.status,
+      posted_at: x.approved_at ?? x.created_at, channel: x.payment_method, reference: x.external_reference,
+      recorded_by: x.recorder?.full_name ?? null, verified_by: x.approver?.full_name ?? null,
+      entry_no: x.ledger_entry?.entry_no ?? null,
     }));
   }
 

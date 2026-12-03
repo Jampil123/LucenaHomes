@@ -23,6 +23,7 @@ import {
   useSubmitDistribution, useDistributionReadiness, useLedgerCheck, useDistributionEstimate, useReleasePayout,
 } from '@/features/distribution/distribution.hooks';
 import { useActiveCycle } from '@/features/cycles/cycles.hooks';
+import { useExpenseSummary } from '@/features/expenses/expenses.hooks';
 import type { Distribution, LedgerCheck } from '@/api/distribution';
 
 
@@ -97,16 +98,26 @@ function TotalRow({ label, value, note, bold, minus }: { label: string; value: n
 // UC-YD-01 steps 2–3: capital, net income, share per head, deductions, total payout.
 type TotalsShape = Pick<Distribution, 'capital_total' | 'net_income' | 'interest_income' | 'penalty_income' | 'deductions_total' | 'total_heads' | 'total_amount'>;
 
-function Totals({ d }: { d: TotalsShape }) {
+/** `expenses`: group expenses posted this cycle — they come out of the earnings before shares (0084). */
+function Totals({ d, expenses = 0 }: { d: TotalsShape; expenses?: number }) {
   const net = Number(d.net_income ?? 0);
   const interest = Number(d.interest_income ?? 0);
   const penalty = Number(d.penalty_income ?? 0);
-  const other = net - interest - penalty;
+  const other = net - interest - penalty + expenses;
   const heads = Number(d.total_heads ?? 0);
   const parts = [`interest ${formatPeso(interest)}`, `penalties ${formatPeso(penalty)}`];
+  if (expenses >= 0.01) parts.push(`expenses −${formatPeso(expenses)}`);
   if (Math.abs(other) >= 0.01) parts.push(`other ${formatPeso(other)}`);
   return (
     <View style={[{ backgroundColor: semantic.card, borderRadius: 18, paddingVertical: 10, paddingHorizontal: 14, marginTop: 16 }, shadowToken.soft]}>
+      {net < 0 ? (
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start', backgroundColor: intent.danger.soft, borderRadius: 12, padding: 10, marginVertical: 6 }}>
+          <AlertTriangle size={14} color={intent.danger.text} style={{ marginTop: 2 }} />
+          <Text style={{ flex: 1, fontSize: 12, lineHeight: 17, color: intent.danger.text }}>
+            Expenses were more than what the fund earned this cycle, so members get back less than they put in.
+          </Text>
+        </View>
+      ) : null}
       <TotalRow label="Capital" value={Number(d.capital_total ?? 0)} note="Members' contributions this cycle" />
       <TotalRow label="Net income" value={net} note={parts.join(' · ')} />
       <TotalRow label="Share per head" value={heads > 0 ? net / heads : 0} note={`${formatPeso(net)} ÷ ${heads} head${heads === 1 ? '' : 's'}`} />
@@ -201,6 +212,7 @@ export default function YearEnd() {
   // What's on screen: the distribution in progress (or this cycle's finalized one).
   // With none, officers see a live estimate of the split instead (nothing saved).
   const { cycle: activeCycle } = useActiveCycle(groupId!);
+  const expenseSummary = useExpenseSummary(groupId!, activeCycle?.id);
   const inFlight = draft || previewed || verified;
   const finalizedThisCycle = finalized && (!activeCycle || current?.cycle_id === activeCycle.id);
   const record = inFlight || finalizedThisCycle ? current : null;
@@ -366,7 +378,7 @@ export default function YearEnd() {
           <Text variant="caption" color="secondary" style={{ marginTop: 14, paddingHorizontal: 2 }}>The Treasurer prepares the preview, then the Organizer checks it and approves.</Text>
         ) : null}
 
-        {record?.capital_total != null ? <Totals d={record} /> : null}
+        {record?.capital_total != null ? <Totals d={record} expenses={Number(expenseSummary.data?.cycle_total ?? 0)} /> : null}
 
         {/* ---------------- Returned by the Organizer (UC-YD-02 A1 / UC-YD-01 A1) ---------------- */}
         {returned && current ? (
@@ -394,7 +406,7 @@ export default function YearEnd() {
         ) : null}
         {showEstimate && estimate.data ? (
           <>
-            <Totals d={estimate.data.totals} />
+            <Totals d={estimate.data.totals} expenses={Number(expenseSummary.data?.cycle_total ?? 0)} />
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 22, marginBottom: 10 }}>
               <Text style={{ fontSize: 13, fontFamily: 'Poppins_600SemiBold', color: semantic.textPrimary }}>What each member would receive</Text>
               <Text variant="caption" color="secondary" style={{ fontFamily: 'Poppins_600SemiBold' }}>{estimate.data.members.length} members</Text>

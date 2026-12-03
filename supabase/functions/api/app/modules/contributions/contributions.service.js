@@ -1,5 +1,6 @@
 // GENERATED from services/api/src/modules/contributions/contributions.service.js by services/api/scripts/build-edge.mjs — do not edit.
 import supabase from '../../config/supabase.js';
+import { notify } from '../../lib/notifications.js';
 import { withSignedProof } from '../../lib/proofUrl.js';
 
 // Used to validate an officer-supplied membership_id belongs to this group
@@ -93,13 +94,38 @@ async function createContribution(input) {
   return data;
 }
 
-// Posts a just-submitted contribution to the ledger (migration 0082).
-async function postContribution({ contributionId, actorId }) {
-  const { data, error } = await supabase.rpc('post_contribution', {
+// Approves a pending contribution and posts it (approve_contribution, 0083).
+async function approveContribution({ contributionId, approverId }) {
+  const { data, error } = await supabase.rpc('approve_contribution', {
     p_contribution_id: contributionId,
-    p_actor_id: actorId,
+    p_approver_id: approverId,
   });
   if (error) throw error;
+  return data;
+}
+
+// Sends a pending contribution back to the member with a reason. Nothing was posted.
+async function rejectContribution({ contributionId, reason }) {
+  const { data, error } = await supabase
+    .from('contributions')
+    .update({ status: 'rejected', rejection_reason: reason, updated_at: new Date().toISOString() })
+    .eq('id', contributionId)
+    .in('status', ['submitted', 'confirmed'])
+    .select()
+    .maybeSingle();
+  if (error) throw error;
+  if (data) {
+    // Penalties it would have covered go back to waiting for the next payment.
+    await supabase.from('penalties').update({ paid_with_contribution_id: null }).eq('paid_with_contribution_id', contributionId).eq('status', 'pending');
+    const { data: m } = await supabase.from('memberships').select('member_id, group_id').eq('id', data.membership_id).maybeSingle();
+    if (m) {
+      await notify({
+        memberId: m.member_id, groupId: m.group_id,
+        type: 'contribution.rejected', title: 'Contribution rejected',
+        message: `Your contribution was rejected: ${reason}`,
+      });
+    }
+  }
   return data;
 }
 
@@ -146,7 +172,7 @@ async function getContribution(id) {
 
 const __exports = {
   createContribution, listContributions, getContribution, getActiveMembership, planPayment, applyCredit,
-  postContribution, discardContribution, hasDuplicateReference,
+  approveContribution, rejectContribution, discardContribution, hasDuplicateReference,
 };
 export default __exports;
-export { createContribution, listContributions, getContribution, getActiveMembership, planPayment, applyCredit, postContribution, discardContribution, hasDuplicateReference };
+export { createContribution, listContributions, getContribution, getActiveMembership, planPayment, applyCredit, approveContribution, rejectContribution, discardContribution, hasDuplicateReference };

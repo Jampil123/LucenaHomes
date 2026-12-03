@@ -320,7 +320,9 @@ router.post(
   }
 );
 
-// Submit a repayment — it posts to the ledger right away (migration 0082).
+// Submit a repayment. It waits as Pending until the Treasurer approves it (the
+// Organizer approves the Treasurer's own), and only then posts (migration 0083).
+// Cash the Treasurer records in person is approved on recording.
 // Either the borrower paying their own, or an officer recording one on the
 // borrower's behalf (cash received in person) — the latter is tagged
 // is_walk_in and the borrower is told about it.
@@ -354,19 +356,23 @@ router.post(
         externalReference: external_reference,
         isWalkIn: !isOwnLoan,
       });
-      try {
-        await service.postRepayment({ paymentId: payment.id, actorId: req.member.id });
-      } catch (err) {
-        await service.discardRepayment(payment.id);
-        throw Object.assign(new Error(err.message), { status: 409 });
+      const borrower = await borrowerOf(loan.membership_id);
+      const receivedByTreasurer = !isOwnLoan && req.membership.role === 'treasurer';
+      if (receivedByTreasurer) {
+        // The Treasurer took the cash: recording it is the approval.
+        try {
+          await service.approveRepayment({ paymentId: payment.id, approverId: req.member.id });
+        } catch (err) {
+          await service.discardRepayment(payment.id);
+          throw Object.assign(new Error(err.message), { status: 409 });
+        }
       }
       await logAudit({
         groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
         action: 'recorded', entityType: 'loan_payment', entityId: payment.id,
-        before: null, after: { status: 'paid', amount: payment.amount, walk_in: !isOwnLoan },
+        before: null, after: { status: receivedByTreasurer ? 'paid' : 'submitted', amount: payment.amount, walk_in: !isOwnLoan },
       });
       if (payment.proof_url) readProofInBackground('loan_payments', payment.id);
-      const borrower = await borrowerOf(loan.membership_id);
       if (!isOwnLoan) {
         await notify({
           memberId: borrower.member_id, groupId: req.params.groupId,
@@ -374,13 +380,77 @@ router.post(
           message: `${req.member.full_name ?? 'An officer'} recorded a ${peso(payment.amount)} repayment from you on ${new Date().toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}. Tap if this isn't right.`,
         });
       }
-      // The Treasurer keeps an eye on what came in, and asks for a correction if it never arrived.
-      await officers.notifyRole({
-        groupId: req.params.groupId, role: 'treasurer', skip: [borrower.member_id, req.member.id],
-        type: 'loan.repayment_to_check', title: 'Repayment received',
-        message: `${peso(payment.amount)} loan repayment posted. Check it arrived.`,
+      if (!receivedByTreasurer) {
+        await officers.notifyRole({
+          groupId: req.params.groupId, role: officers.paymentApproverRole(borrower.role), skip: [borrower.member_id, req.member.id],
+          type: 'loan.repayment_to_approve', title: 'Repayment to approve',
+          message: `${peso(payment.amount)} loan repayment is waiting for you to check it arrived and approve it.`,
+        });
+      }
+      res.status(201).json({
+        message: receivedByTreasurer ? 'Repayment posted' : 'Repayment submitted — waiting for approval',
+        payment: await service.getRepayment(payment.id),
       });
-      res.status(201).json({ message: 'Repayment posted', payment: await service.getRepayment(payment.id) });
+    } catch (err) { next(err); }
+  }
+);
+
+// Approve a pending repayment: the Treasurer, or the Organizer for the
+// Treasurer's own loan. This is what posts it (approve_repayment, 0083).
+router.post('/groups/:groupId/repayments/:paymentId/approve',
+  requireAuth, notSystemAdmin,
+  requireGroupRole(['treasurer', 'owner']),
+  async (req, res, next) => {
+    try {
+      const payment = await service.getRepayment(req.params.paymentId);
+      if (payment.loans.group_id !== req.params.groupId) {
+        return res.status(400).json({ error: 'Repayment does not belong to this group' });
+      }
+      const ledgerEntry = await service.approveRepayment({ paymentId: payment.id, approverId: req.member.id });
+      await logAudit({
+        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
+        action: 'approved', entityType: 'loan_payment', entityId: payment.id,
+        before: { status: payment.status }, after: { status: 'paid', amount: payment.amount, recorded_by: payment.recorded_by },
+      });
+      await service.notifyRepaymentOutcome(payment.loan_id, {
+        type: 'loan.repayment_confirmed', title: 'Repayment approved',
+        message: `Your ${peso(payment.amount)} repayment was approved and posted.`,
+      });
+      res.json({ message: 'Repayment approved and posted', ledgerEntry });
+    } catch (err) {
+      if (err.message && /must be approved by|cannot approve|not waiting for approval/.test(err.message)) {
+        return res.status(err.message.includes('not waiting') ? 409 : 403).json({ error: err.message });
+      }
+      next(err);
+    }
+  }
+);
+
+// Reject a pending repayment with a reason the borrower sees — only whoever would approve it.
+router.post('/groups/:groupId/repayments/:paymentId/reject',
+  requireAuth, notSystemAdmin,
+  requireGroupRole(['treasurer', 'owner']),
+  async (req, res, next) => {
+    try {
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+      if (!reason) return res.status(400).json({ error: 'Give a reason so the borrower knows what to fix' });
+      const payment = await service.getRepayment(req.params.paymentId);
+      if (payment.loans.group_id !== req.params.groupId) {
+        return res.status(400).json({ error: 'Repayment does not belong to this group' });
+      }
+      const borrower = await borrowerOf(payment.loans.membership_id);
+      const approver = officers.paymentApproverRole(borrower.role);
+      if (req.membership.role !== approver || borrower.member_id === req.member.id) {
+        return res.status(403).json({ error: `Only the ${officers.roleLabel(approver)} can reject this repayment` });
+      }
+      const updated = await service.rejectRepayment({ paymentId: payment.id, reason });
+      if (!updated) return res.status(409).json({ error: 'This repayment is not waiting for approval' });
+      await logAudit({
+        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
+        action: 'rejected', entityType: 'loan_payment', entityId: payment.id,
+        before: { status: payment.status }, after: { status: 'rejected', reason },
+      });
+      res.json({ message: 'Repayment rejected', payment: updated });
     } catch (err) { next(err); }
   }
 );

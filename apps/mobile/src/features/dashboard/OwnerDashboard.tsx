@@ -3,7 +3,7 @@ import { View, Pressable, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   Users, SlidersHorizontal, CalendarClock,
-  Wallet, ScrollText, Check, Clock3, Download,
+  Wallet, ScrollText, Check, Clock3, Download, Receipt,
 } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { ScrollTileRow, type TileAction } from '@/components/shared/ScrollTileRow';
@@ -39,7 +39,8 @@ function FundCard({ groupId }: { groupId: string }) {
 
   const pendingRepaid = Number(data?.pending_loan_repayments ?? 0);
   const pending = Number(data?.pending_contributions ?? 0) + pendingRepaid;
-  const cash = Number(data?.available_cash ?? 0) + pending;
+  // Only approved money counts; anything waiting for approval is noted, not added.
+  const cash = Number(data?.available_cash ?? 0);
   const onLoan = Number(data?.out_on_loan ?? 0);
   const total = cash + onLoan;
   const cashPct = total > 0 ? (cash / total) * 100 : 100;
@@ -153,6 +154,7 @@ function Gate({ done, label }: { done: boolean; label: string }) {
 const MANAGE_ACTIONS: TileAction[] = [
   { label: 'Manage Officers', icon: Users, route: 'members/officers' },
   { label: 'Group Ledger', icon: ScrollText, route: 'reports/group-ledger' },
+  { label: 'Expenses', icon: Receipt, route: 'expenses' },
   { label: 'Members', icon: Wallet, route: 'reports/member-balances' },
   { label: 'Configure Cycle', icon: SlidersHorizontal, route: 'cycles/configure' },
   { label: 'Year-End Distribution', icon: CalendarClock, route: 'distribution/year-end' },

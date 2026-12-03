@@ -33,7 +33,8 @@ const adminAccountRoutes = require('./modules/adminAccount/adminAccount.routes')
 const auditLogRoutes = require('./modules/auditlog/auditlog.routes');
 const adminReportsRoutes = require('./modules/adminReports/adminReports.routes'); // Reports & Analytics (sysadmin, read-only)
 const problemReportsRoutes = require('./modules/problemReports/problemReports.routes'); // Problems / complaints workflow
-const systemConfigRoutes = require('./modules/systemConfig/systemConfig.routes'); // System Configuration (sysadmin settings, announcements, policies)
+const systemConfigRoutes = require('./modules/systemConfig/systemConfig.routes');
+const expensesRoutes = require('./modules/expenses/expenses.routes'); // Group expenses (0084) // System Configuration (sysadmin settings, announcements, policies)
 const errorHandler = require('./middleware/errorHandler');
 const app = express();
 
@@ -77,6 +78,7 @@ app.use('/api', auditLogRoutes);
 app.use('/api', adminReportsRoutes);
 app.use('/api', problemReportsRoutes);
 app.use('/api', systemConfigRoutes);
+app.use('/api', expensesRoutes);
 
 // Error handler stays last.
 app.use(errorHandler);

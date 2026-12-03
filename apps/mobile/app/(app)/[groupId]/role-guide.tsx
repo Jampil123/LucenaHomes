@@ -16,7 +16,7 @@ const GUIDE: Record<GroupRole, { title: string; can: string[]; cant: string[] }>
   member: {
     title: 'Member',
     can: [
-      'Pay your contributions and loan repayments — they post right away',
+      'Pay your contributions and loan repayments — they count once the Treasurer approves them',
       'Request a loan for yourself or one of your heads',
       'See the group ledger, group expenses and your own records',
       'Tell the officers when cash recorded for you isn’t right',
@@ -29,13 +29,15 @@ const GUIDE: Record<GroupRole, { title: string; can: string[]; cant: string[] }>
   treasurer: {
     title: 'Treasurer',
     can: [
-      'Check every payment that comes in, and request a correction if one never arrived',
+      'Check that each payment arrived, then approve or reject it',
+      'Request a correction if an approved payment turns out wrong',
       'Record cash handed to you — it posts right away',
       'Release approved loans and withdrawals',
-      'Decide the Organizer’s own loans, penalties and corrections',
+      'Decide the Organizer’s own loans, penalties, payments and corrections',
     ],
     cant: [
       'Decide members’ loans (the Organizer does)',
+      'Approve your own payments (the Organizer does)',
       'Approve a correction you requested',
       'Change or delete anything already in the ledger',
     ],
@@ -44,7 +46,7 @@ const GUIDE: Record<GroupRole, { title: string; can: string[]; cant: string[] }>
     title: 'Organizer',
     can: [
       'Decide loans and approve new members',
-      'Approve corrections, expenses and the year-end distribution',
+      'Approve the Treasurer’s own payments, corrections, expenses and the year-end distribution',
       'Set up cycles, penalties and the payment channel',
       'Appoint or remove the Treasurer',
     ],
@@ -84,7 +86,7 @@ export default function RoleGuide() {
         <Text style={{ fontSize: 15, fontFamily: 'Poppins_600SemiBold', color: semantic.textPrimary, marginTop: 22, marginBottom: 9 }}>You can’t</Text>
         <List items={g.cant} good={false} />
         <Text variant="caption" color="secondary" style={{ marginTop: 14, lineHeight: 17, paddingHorizontal: 4 }}>
-          Payments go in straight away. Money only goes out when one officer decides and the other releases it, and nobody approves their own.
+          A payment counts once an officer has checked it arrived. Money only goes out when one officer decides and the other releases it, and nobody approves their own.
         </Text>
       </ScrollView>
     </SafeAreaView>

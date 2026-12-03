@@ -5,7 +5,7 @@ import {
   Coins, Users, PiggyBank, Repeat, LifeBuoy,
   Smartphone, ShieldCheck, SlidersHorizontal, AlertTriangle, CalendarClock,
   ChevronRight, Clock, Download, Stamp, HandCoins, Inbox,
-  ShieldQuestion, UserCog, LayoutGrid, MessageSquareWarning,
+  ShieldQuestion, UserCog, LayoutGrid, MessageSquareWarning, Receipt,
 } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { Avatar } from '@/components/ui/Avatar';
@@ -25,6 +25,7 @@ const YEAR_END: Item = { icon: CalendarClock, label: 'Year-end', to: 'distributi
 const LOAN_DECISIONS: Item = { icon: Coins, label: 'Loan decisions', to: 'loans/decisions' };
 const PAYMENT_CHANNEL: Item = { icon: Smartphone, label: 'Payment channel', to: 'group/settings' };
 const REPORTS: Item = { icon: Download, label: 'Reports', to: 'reports/export' };
+const EXPENSES: Item = { icon: Receipt, label: 'Expenses', to: 'expenses' };
 
 // The role's own tools — what this officer comes to the app to do.
 const ROLE_TOOLS: Record<GroupRole, Section | null> = {
@@ -39,6 +40,7 @@ const ROLE_TOOLS: Record<GroupRole, Section | null> = {
       { icon: AlertTriangle, label: 'Penalties', to: 'penalties' },
       { icon: Clock, label: 'Audit trail', to: 'audit/log' },
       PAYMENT_CHANNEL,
+      EXPENSES,
       YEAR_END,
       REPORTS,
     ],
@@ -53,6 +55,7 @@ const ROLE_TOOLS: Record<GroupRole, Section | null> = {
       SIGNOFFS,
       LOAN_DECISIONS,
       PAYMENT_CHANNEL,
+      EXPENSES,
       YEAR_END,
       REPORTS,
     ],

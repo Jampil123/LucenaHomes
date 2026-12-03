@@ -376,11 +376,30 @@ async function notifyRepaymentOutcome(loanId, { type, title, message }) {
   await notify({ memberId: membership.member_id, groupId: loan.group_id, type, title, message });
 }
 
-// Posts a just-submitted repayment: ledger credit, penalty/interest/principal
-// split, loan balance down (migration 0082). Nobody confirms or verifies it.
-async function postRepayment({ paymentId, actorId }) {
-  const { data, error } = await supabase.rpc('post_repayment', { p_payment_id: paymentId, p_actor_id: actorId });
+// Approves a pending repayment and posts it: ledger credit, penalty/interest/
+// principal split, loan balance down (approve_repayment, 0083).
+async function approveRepayment({ paymentId, approverId }) {
+  const { data, error } = await supabase.rpc('approve_repayment', { p_payment_id: paymentId, p_approver_id: approverId });
   if (error) throw error;
+  return data;
+}
+
+// Sends a pending repayment back to the borrower with a reason. Nothing was posted.
+async function rejectRepayment({ paymentId, reason }) {
+  const { data, error } = await supabase
+    .from('loan_payments')
+    .update({ status: 'rejected', rejection_reason: reason, updated_at: new Date().toISOString() })
+    .eq('id', paymentId)
+    .in('status', ['submitted', 'confirmed'])
+    .select()
+    .maybeSingle();
+  if (error) throw error;
+  if (data) {
+    await notifyRepaymentOutcome(data.loan_id, {
+      type: 'loan.repayment_rejected', title: 'Repayment rejected',
+      message: `Your repayment was rejected: ${reason}`,
+    });
+  }
   return data;
 }
 
@@ -447,7 +466,8 @@ const __exports = {
   approveLoan,
   disburseLoan,
   submitRepayment,
-  postRepayment,
+  approveRepayment,
+  rejectRepayment,
   discardRepayment,
   listRepayments,
   hasDuplicateExternalReference,
@@ -456,4 +476,4 @@ const __exports = {
   rejectLoan,
 };
 export default __exports;
-export { applyForLoan, headSlots, listBorrowers, listLoans, getLoan, getLoanPayments, availableCash, checkEligibility, checkEligibilityForMembership, cancelLoan, approveLoan, disburseLoan, submitRepayment, postRepayment, discardRepayment, listRepayments, hasDuplicateExternalReference, getRepayment, notifyRepaymentOutcome, rejectLoan };
+export { applyForLoan, headSlots, listBorrowers, listLoans, getLoan, getLoanPayments, availableCash, checkEligibility, checkEligibilityForMembership, cancelLoan, approveLoan, disburseLoan, submitRepayment, approveRepayment, rejectRepayment, discardRepayment, listRepayments, hasDuplicateExternalReference, getRepayment, notifyRepaymentOutcome, rejectLoan };

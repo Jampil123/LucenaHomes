@@ -318,7 +318,8 @@ function GroupLedgerList({ groupId }: { groupId: string }) {
                     <Row
                       key={e.id} e={e} balance={balance} mine={mine}
                       onPress={
-                        !isMember ? () => router.push({ pathname: '/(app)/[groupId]/ledger/[entryId]' as any, params: { groupId, entryId: e.id } })
+                        e.entry_type === 'expense' && e.source_id ? () => router.push({ pathname: '/(app)/[groupId]/expenses/[id]' as any, params: { groupId, id: e.source_id! } })
+                        : !isMember ? () => router.push({ pathname: '/(app)/[groupId]/ledger/[entryId]' as any, params: { groupId, entryId: e.id } })
                         : mine ? () => router.push({ pathname: '/(app)/[groupId]/activity/[entryId]' as any, params: { groupId, entryId: e.id } })
                         : undefined
                       }

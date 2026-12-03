@@ -2,7 +2,7 @@ import { View, Pressable, ScrollView, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import {
-  ArrowUpCircle, Coins, Image as ImageIcon, Layers, BarChart3, Users, PiggyBank,
+  ArrowUpCircle, Coins, Image as ImageIcon, Layers, BarChart3, Users, PiggyBank, Receipt,
 } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { BandHeader } from '@/components/shared/DashboardBand';
@@ -17,6 +17,7 @@ const TILES: Tile[] = [
   { icon: Coins, label: 'Loans', to: 'loans' },
   { icon: BarChart3, label: 'My Ledger', to: 'reports' },
   { icon: PiggyBank, label: 'Group Ledger', to: 'reports/group-ledger' },
+  { icon: Receipt, label: 'Expenses', to: 'expenses' },
   { icon: ImageIcon, label: 'Proofs', to: 'proofs' },
   { icon: Layers, label: 'Heads', to: 'heads' },
   { icon: Users, label: 'Group & Officers', to: 'group' },

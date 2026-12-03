@@ -32,6 +32,7 @@ import auditLogRoutes from './app/modules/auditlog/auditlog.routes.js';
 import adminReportsRoutes from './app/modules/adminReports/adminReports.routes.js';
 import problemReportsRoutes from './app/modules/problemReports/problemReports.routes.js';
 import systemConfigRoutes from './app/modules/systemConfig/systemConfig.routes.js';
+import expensesRoutes from './app/modules/expenses/expenses.routes.js';
 
 // Express treats "/x" and "/x/" as the same route; so does this.
 const app = new Hono({ strict: false }).basePath('/api');
@@ -59,7 +60,7 @@ const routers = [
   profileUpdateRequestsRoutes, distributionsRoutes, monitoringRoutes, reportsRoutes, ledgerRoutes,
   penaltiesRoutes, chatRoutes, announcementsRoutes, directMessagesRoutes, chatReadsRoutes, ocrRoutes,
   adminSecurityRoutes, recoveryRoutes, adminAccountRoutes, auditLogRoutes, adminReportsRoutes,
-  problemReportsRoutes, systemConfigRoutes,
+  problemReportsRoutes, systemConfigRoutes, expensesRoutes,
 ];
 const allRoutes = new Set(routers.flatMap((r) => r.routes.map((x: { method: string; path: string }) => `${x.method} ${x.path}`)));
 const unknownSkips = SKIP.filter((s) => !allRoutes.has(s));

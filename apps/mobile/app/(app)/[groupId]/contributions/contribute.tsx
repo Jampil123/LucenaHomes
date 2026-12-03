@@ -17,7 +17,7 @@ import { uploadImage } from '@/lib/upload';
 import { parseApiDate } from '@/lib/cycle';
 import { buildContributionReference } from '@/lib/qrPh';
 import { useActiveGroup, useGroups } from '@/context/GroupContext';
-import { progressSteps } from '@/features/signoff/signoff';
+import { progressSteps, paymentApprover, ROLE_NAME } from '@/features/signoff/signoff';
 import { useActiveCycle } from '@/features/cycles/cycles.hooks';
 import { useContributions, useSubmitContribution } from '@/features/contributions/contributions.hooks';
 import { availableCredit, buildTimeline } from '@/features/contributions/periods';
@@ -285,9 +285,9 @@ export default function Contribute() {
   if (receipt) {
     return (
       <SuccessView
-        heading={receipt.resubmitted ? 'Contribution paid again' : 'Contribution posted'}
+        heading={receipt.resubmitted ? 'Contribution resubmitted' : 'Contribution submitted'}
         amount={receipt.amount}
-        note="It's in the group ledger now. The Treasurer checks that it arrived."
+        note={`The ${ROLE_NAME[paymentApprover(membership?.role)]} checks it arrived and approves it. It counts in the group fund once approved.`}
         rows={contributionSuccessRows(receipt)}
         onClose={close}
         viewAllLabel="View my contributions"
@@ -455,7 +455,7 @@ export default function Contribute() {
             <>
               <SectionHead title="Progress" />
               <View style={{ gap: 4 }}>
-                {progressSteps(current, 'Counts towards your capital and year-end share', shortDate).map((s, i, arr) => (
+                {progressSteps(current, ROLE_NAME[paymentApprover(membership?.role)], 'Counts towards your capital and year-end share', shortDate).map((s, i, arr) => (
                   <View key={s.title} style={{ flexDirection: 'row', gap: 12 }}>
                     <View style={{ alignItems: 'center', width: 24 }}>
                       <View style={{

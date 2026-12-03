@@ -35,6 +35,9 @@ async function holdersOf(groupId, role) {
 /** Nobody approves their own: the Treasurer decides the Organizer's own loan, penalty or correction; the Organizer everyone else's. */
 const otherOfficer = (ownerRole) => (ownerRole === 'owner' ? 'treasurer' : 'owner');
 
+/** Who approves a payment (contribution or repayment) by someone with this role. Mirrors payment_approver_role (0083). */
+const paymentApproverRole = (payerRole) => (payerRole === 'treasurer' ? 'owner' : 'treasurer');
+
 /** Who decides this borrower's loan. Mirrors loan_approver_role (0082). */
 async function loanApproverRole(_groupId, borrowerRole) {
   return otherOfficer(borrowerRole);
@@ -48,5 +51,5 @@ async function notifyRole({ groupId, role, skip = [], type, title, message }) {
 
 module.exports = {
   ROLE_LABEL, OFFICER_ROLES, ALL_ROLES, roleLabel,
-  roleOf, holdersOf, otherOfficer, loanApproverRole, notifyRole,
+  roleOf, holdersOf, otherOfficer, loanApproverRole, paymentApproverRole, notifyRole,
 };

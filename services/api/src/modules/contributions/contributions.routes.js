@@ -15,12 +15,14 @@ function pesoText(n) {
   return `₱${Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
-// Submit a contribution — it posts to the ledger right away (migration 0082):
-// nobody confirms or verifies money in. Members record only their own (no
-// membership_id in the body — that's how this tells the two flows apart).
-// Officers using the "Record new" flow pass membership_id — for a member
-// paying cash in person (TC-018) or for their own membership — and it's
-// tagged is_walk_in so the member sees it under "Recorded for me".
+// Submit a contribution. It waits as Pending until the Treasurer approves it
+// (the Organizer approves the Treasurer's own), and only then counts in the
+// group fund (migration 0083). Cash the Treasurer records in person is
+// approved on recording — they're the one who received it. Members record only
+// their own (no membership_id in the body — that's how this tells the two flows
+// apart). Officers using the "Record new" flow pass membership_id — for a member
+// paying cash in person (TC-018) or for their own membership — and it's tagged
+// is_walk_in so the member sees it under "Recorded for me".
 router.post('/groups/:groupId/contributions',
   requireAuth,
   requireGroupRole(['member', 'treasurer', 'owner']),
@@ -129,33 +131,28 @@ router.post('/groups/:groupId/contributions',
         recordedBy: req.member.id,
         isWalkIn,
       });
-      // Nothing to confirm or verify: the payment posts now (0082). If posting
-      // fails, the claim is discarded so nothing is left half-recorded.
       await coverPenalties({ penaltyIds: split.penaltyIds, contributionId: contribution.id });
-      try {
-        await service.postContribution({ contributionId: contribution.id, actorId: req.member.id });
-      } catch (err) {
-        await service.discardContribution(contribution.id);
-        throw Object.assign(new Error(err.message), { status: 409 });
+      const payer = await service.getActiveMembership(targetMembershipId);
+      const receivedByTreasurer = isWalkIn && req.membership.role === 'treasurer' && targetMembershipId !== req.membership.id;
+
+      if (receivedByTreasurer) {
+        // The Treasurer took the cash: recording it is the approval. If posting
+        // fails, the claim is discarded so nothing is left half-recorded.
+        try {
+          await service.approveContribution({ contributionId: contribution.id, approverId: req.member.id });
+        } catch (err) {
+          await service.discardContribution(contribution.id);
+          throw Object.assign(new Error(err.message), { status: 409 });
+        }
+        await settleAndLog(req, contribution);
       }
       await logAudit({
         groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
         action: 'recorded', entityType: 'contribution', entityId: contribution.id,
-        before: null, after: { status: 'approved', amount: contribution.amount, walk_in: isWalkIn },
+        before: null, after: { status: receivedByTreasurer ? 'approved' : 'submitted', amount: contribution.amount, walk_in: isWalkIn },
       });
-      if (Number(contribution.penalty_applied) > 0) {
-        const settled = await settlePenaltiesFor({ contributionId: contribution.id, approverId: req.member.id });
-        for (const p of settled) {
-          await logAudit({
-            groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
-            action: 'paid', entityType: 'penalty', entityId: p.id,
-            before: { status: 'pending' }, after: { status: 'paid', amount: p.amount, contribution_id: contribution.id },
-          });
-        }
-      }
       if (contribution.proof_url) readProofInBackground('contributions', contribution.id);
 
-      const payer = await service.getActiveMembership(targetMembershipId);
       if (isWalkIn && targetMembershipId !== req.membership.id && payer) {
         // The member is the check on cash recorded for them: they hear about it and can say it's wrong.
         await notify({
@@ -166,13 +163,94 @@ router.post('/groups/:groupId/contributions',
           message: `${req.member.full_name ?? 'An officer'} recorded ${pesoText(contribution.amount)} cash from you on ${new Date().toLocaleDateString('en-PH', { month: 'short', day: 'numeric' })}. Tap if this isn't right.`,
         });
       }
-      // The Treasurer keeps an eye on what came in, and asks for a correction if it never arrived.
-      await officers.notifyRole({
-        groupId: req.params.groupId, role: 'treasurer', skip: [payer?.member_id, req.member.id].filter(Boolean),
-        type: 'contribution.received', title: 'Payment received',
-        message: `${pesoText(contribution.amount)} contribution posted. Check it arrived.`,
-      });
+      if (!receivedByTreasurer && payer) {
+        const approver = officers.paymentApproverRole(await officers.roleOf(req.params.groupId, payer.member_id));
+        await officers.notifyRole({
+          groupId: req.params.groupId, role: approver, skip: [payer.member_id, req.member.id],
+          type: 'contribution.to_approve', title: 'Payment to approve',
+          message: `${pesoText(contribution.amount)} contribution is waiting for you to check it arrived and approve it.`,
+        });
+      }
       res.status(201).json({ contribution: await service.getContribution(contribution.id) });
+    } catch (err) { next(err); }
+  }
+);
+
+// Post the late penalties a just-approved contribution covered, with an audit row each.
+async function settleAndLog(req, contribution) {
+  if (!(Number(contribution.penalty_applied) > 0)) return;
+  const settled = await settlePenaltiesFor({ contributionId: contribution.id, approverId: req.member.id });
+  for (const p of settled) {
+    await logAudit({
+      groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
+      action: 'paid', entityType: 'penalty', entityId: p.id,
+      before: { status: 'pending' }, after: { status: 'paid', amount: p.amount, contribution_id: contribution.id },
+    });
+  }
+}
+
+// Approve a pending contribution: the Treasurer, or the Organizer for the
+// Treasurer's own. This is what posts it to the ledger (approve_contribution, 0083).
+router.post('/groups/:groupId/contributions/:id/approve',
+  requireAuth, notSystemAdmin,
+  requireGroupRole(['treasurer', 'owner']),
+  async (req, res, next) => {
+    try {
+      const contribution = await service.getContribution(req.params.id);
+      if (contribution.group_id !== req.params.groupId) {
+        return res.status(400).json({ error: 'Contribution does not belong to this group' });
+      }
+      const ledgerEntry = await service.approveContribution({ contributionId: contribution.id, approverId: req.member.id });
+      await logAudit({
+        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
+        action: 'approved', entityType: 'contribution', entityId: contribution.id,
+        before: { status: contribution.status }, after: { status: 'approved', amount: contribution.amount, recorded_by: contribution.recorded_by },
+      });
+      await settleAndLog(req, contribution);
+      const payer = await service.getActiveMembership(contribution.membership_id);
+      if (payer) {
+        await notify({
+          memberId: payer.member_id, groupId: req.params.groupId,
+          type: 'contribution.verified', title: 'Contribution approved',
+          message: `Your ${pesoText(contribution.amount)} contribution was approved and added to the group fund.`,
+        });
+      }
+      res.json({ message: 'Contribution approved and posted', ledgerEntry });
+    } catch (err) {
+      if (err.message && /must be approved by|cannot approve|not waiting for approval/.test(err.message)) {
+        return res.status(err.message.includes('not waiting') ? 409 : 403).json({ error: err.message });
+      }
+      next(err);
+    }
+  }
+);
+
+// Reject a pending contribution, with a reason the member sees — only whoever
+// would approve it. Nothing was posted, so the member just pays again.
+router.post('/groups/:groupId/contributions/:id/reject',
+  requireAuth, notSystemAdmin,
+  requireGroupRole(['treasurer', 'owner']),
+  async (req, res, next) => {
+    try {
+      const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+      if (!reason) return res.status(400).json({ error: 'Give a reason so the member knows what to fix' });
+      const contribution = await service.getContribution(req.params.id);
+      if (contribution.group_id !== req.params.groupId) {
+        return res.status(400).json({ error: 'Contribution does not belong to this group' });
+      }
+      const payer = await service.getActiveMembership(contribution.membership_id);
+      const approver = officers.paymentApproverRole(payer ? await officers.roleOf(req.params.groupId, payer.member_id) : null);
+      if (req.membership.role !== approver || payer?.member_id === req.member.id) {
+        return res.status(403).json({ error: `Only the ${officers.roleLabel(approver)} can reject this contribution` });
+      }
+      const updated = await service.rejectContribution({ contributionId: contribution.id, reason });
+      if (!updated) return res.status(409).json({ error: 'This contribution is not waiting for approval' });
+      await logAudit({
+        groupId: req.params.groupId, actorId: req.member.id, actorRole: req.membership.role,
+        action: 'rejected', entityType: 'contribution', entityId: contribution.id,
+        before: { status: contribution.status }, after: { status: 'rejected', reason },
+      });
+      res.json({ message: 'Contribution rejected', contribution: updated });
     } catch (err) { next(err); }
   }
 );

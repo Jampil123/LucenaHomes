@@ -3,7 +3,7 @@ import { View, Pressable, ActivityIndicator } from 'react-native';
 import { Alert } from '@/lib/alert';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useQuery, useAction } from '@/hooks/useApi';
-import { CheckCircle2, HandCoins, UserPlus, AlertTriangle, Smartphone, X } from 'lucide-react-native';
+import { CheckCircle2, HandCoins, UserPlus, AlertTriangle, Smartphone, X, Receipt } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { Avatar } from '@/components/ui/Avatar';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -13,11 +13,14 @@ import { semantic, intent, shadowToken } from '@/theme/colors';
 import { formatPeso } from '@/lib/money';
 import { useActiveGroup, useGroups } from '@/context/GroupContext';
 import { useAuth } from '@/context/AuthContext';
-import { useLoans, useLoanEligibility, useLiquidity } from '@/features/lending/lending.hooks';
+import { useLoans, useLoanEligibility, useLiquidity, useRepayments } from '@/features/lending/lending.hooks';
+import { useContributions } from '@/features/contributions/contributions.hooks';
+import { useExpenses } from '@/features/expenses/expenses.hooks';
+import { CATEGORY_LABEL, expenseRef, type Expense } from '@/api/expenses';
 import { useActiveCycle } from '@/features/cycles/cycles.hooks';
 import { totalInterest } from '@/features/lending/remainingInterest';
 import { loanName } from '@/features/lending/LoanDecisionSheet';
-import { useSignoffQueue, loanDecider, type SignoffItem } from '@/features/signoff/signoff';
+import { useSignoffQueue, loanDecider, paymentApprover, type SignoffItem } from '@/features/signoff/signoff';
 import { usePenalties } from '@/features/penalties/penalties.hooks';
 import { whenLabel } from '@/features/auditlog/AuditTimeline';
 import { QueueRow, SignoffRow } from '@/features/audit/VerificationQueue';
@@ -32,10 +35,13 @@ export function shortDate(iso: string | null) {
 }
 
 /* ---------------- Data: everything waiting on the signed-in officer (Organizer or Treasurer) ---------------- */
-export type ActionKind = 'loan' | 'member' | 'penalty' | 'gcash' | 'signoff';
+export type ActionKind = 'loan' | 'member' | 'penalty' | 'gcash' | 'signoff' | 'payment' | 'expense';
+
+/** A contribution or repayment waiting for this officer's approval (0083). */
+export type PendingPayment = { id: string; kind: 'contribution' | 'repayment'; name: string; amount: string | number; avatar: string | null };
 
 /** The filter pills on the Pending actions page. The Treasurer's sign-offs split into payments and releases. */
-export type ActionFilter = 'loan' | 'member' | 'penalty' | 'gcash' | 'signoff' | 'release';
+export type ActionFilter = 'loan' | 'member' | 'penalty' | 'gcash' | 'signoff' | 'payment' | 'release' | 'expense';
 
 export const FILTER_LABEL: Record<ActionFilter, string> = {
   loan: 'Loan requests',
@@ -43,6 +49,8 @@ export const FILTER_LABEL: Record<ActionFilter, string> = {
   penalty: 'Penalties',
   gcash: 'GCash',
   signoff: 'Corrections',
+  payment: 'Payments',
+  expense: 'Expenses',
   release: 'Releases',
 };
 
@@ -52,13 +60,15 @@ export const EMPTY_LABEL: Record<ActionFilter, string> = {
   penalty: 'No penalties to review',
   gcash: 'No GCash proposal',
   signoff: 'No corrections to approve',
+  payment: 'No payments to approve',
+  expense: 'No expenses waiting',
   release: 'Nothing to release',
 };
 
 // Each role's pills in order; `always` show even at zero, the rest only when something's waiting.
 const ROLE_FILTERS: Record<'owner' | 'treasurer', { order: ActionFilter[]; always: ActionFilter[] }> = {
-  owner: { order: ['loan', 'member', 'penalty', 'signoff', 'gcash'], always: ['loan', 'member'] },
-  treasurer: { order: ['release', 'loan', 'penalty', 'signoff'], always: ['release'] },
+  owner: { order: ['loan', 'member', 'payment', 'expense', 'penalty', 'signoff', 'gcash'], always: ['loan', 'member'] },
+  treasurer: { order: ['payment', 'release', 'expense', 'loan', 'penalty', 'signoff'], always: ['payment', 'release'] },
 };
 
 type PendingMemberRow = { id: string; name: string; email: string | null; avatar: string | null; date: string | null; verification: string | null };
@@ -81,6 +91,8 @@ export type ActionItem = (
   | { kind: 'penalty'; key: string; date: string; penalty: Penalty }
   | { kind: 'gcash'; key: string; date: string }
   | { kind: 'signoff'; key: string; date: string; signoff: SignoffItem }
+  | { kind: 'payment'; key: string; date: string; payment: PendingPayment }
+  | { kind: 'expense'; key: string; date: string; expense: Expense }
 ) & { filter: ActionFilter };
 
 function signoffFilter(s: SignoffItem, isOwner: boolean): ActionFilter {
@@ -97,6 +109,7 @@ function signoffFilter(s: SignoffItem, isOwner: boolean): ActionFilter {
  */
 export function useOfficerActions(groupId: string) {
   const { group, membership, role } = useActiveGroup();
+  const { member } = useAuth();
   const isOwner = role === 'owner';
   const { refresh: refreshGroups } = useGroups();
   const pendingLoans = useLoans(groupId, { status: 'pending' });
@@ -108,6 +121,10 @@ export function useOfficerActions(groupId: string) {
   const pendingPenalties = usePenalties(groupId, 'pending');
   const decidedPenalties = usePenalties(groupId, 'waived');
   const signoff = useSignoffQueue(groupId);
+  const pendingContribs = useContributions(groupId, { status: 'submitted' });
+  const pendingRepayments = useRepayments(groupId, 'submitted');
+  // The Organizer approves expenses; the Treasurer fixes returned ones. Not one paid to me.
+  const expenseQ = useExpenses(groupId, { status: role === 'treasurer' ? 'returned' : 'pending_approval' });
 
   // No self-approval (lending.routes.js): the Organizer decides everyone's loan but their own,
   // which the Treasurer decides.
@@ -124,12 +141,34 @@ export function useOfficerActions(groupId: string) {
   const gcashPending = isOwner && group?.treasurer_gcash_status === 'pending';
   const signoffMine = signoff.mine;
 
+  // Payments waiting for my approval: the Treasurer approves everyone's, the Organizer the Treasurer's own.
+  const payments = useMemo(() => {
+    const roleOf = new Map(signoff.members.map((m) => [m.member_id, m.role]));
+    const mine = (payer?: string | null) => !!payer && payer !== member?.id && paymentApprover(roleOf.get(payer)) === role;
+    const out: (PendingPayment & { date: string })[] = [];
+    (pendingContribs.data ?? []).forEach((c) => {
+      if (mine(c.memberships?.member_id)) out.push({ id: c.id, kind: 'contribution', name: c.memberships?.members?.full_name ?? 'Member', amount: c.amount, avatar: c.memberships?.members?.avatar_url ?? null, date: c.created_at });
+    });
+    (pendingRepayments.data ?? []).forEach((r) => {
+      if (mine(r.loans?.membership?.member_id)) out.push({ id: r.id, kind: 'repayment', name: r.loans?.membership?.members?.full_name ?? 'Member', amount: r.amount, avatar: r.loans?.membership?.members?.avatar_url ?? null, date: r.created_at });
+    });
+    return out;
+  }, [pendingContribs.data, pendingRepayments.data, signoff.members, member?.id, role]);
+
+  const expenses = useMemo(
+    () => (role === 'owner' || role === 'treasurer' ? (expenseQ.data ?? []).filter((x) => x.payee?.member_id !== member?.id) : []),
+    [expenseQ.data, role, member?.id],
+  );
+
   const loading = pendingLoans.loading || pendingMembersQ.loading || pendingPenalties.loading || (signoff.loading && signoff.items.length === 0);
 
   const refetch = () => {
     pendingLoans.refetch();
     pendingMembersQ.refetch();
     pendingPenalties.refetch();
+    pendingContribs.refetch();
+    expenseQ.refetch();
+    pendingRepayments.refetch();
     signoff.refetch();
     refreshGroups();
   };
@@ -141,12 +180,14 @@ export function useOfficerActions(groupId: string) {
       ...penalties.map((penalty) => ({ kind: 'penalty' as const, filter: 'penalty' as const, key: `penalty-${penalty.id}`, date: penalty.created_at, penalty })),
       ...(gcashPending ? [{ kind: 'gcash' as const, filter: 'gcash' as const, key: 'gcash', date: group?.treasurer_gcash_submitted_at ?? new Date(0).toISOString() }] : []),
       ...signoffMine.map((s) => ({ kind: 'signoff' as const, filter: signoffFilter(s, isOwner), key: `signoff-${s.key}`, date: s.since, signoff: s })),
+      ...payments.map(({ date, ...payment }) => ({ kind: 'payment' as const, filter: 'payment' as const, key: `payment-${payment.id}`, date, payment })),
+      ...expenses.map((expense) => ({ kind: 'expense' as const, filter: 'expense' as const, key: `expense-${expense.id}`, date: expense.updated_at, expense })),
     ];
     return list.sort((x, y) => new Date(x.date).getTime() - new Date(y.date).getTime());
-  }, [loans, members, penalties, gcashPending, group?.treasurer_gcash_submitted_at, signoffMine, isOwner]);
+  }, [loans, members, penalties, gcashPending, group?.treasurer_gcash_submitted_at, signoffMine, isOwner, payments, expenses]);
 
   const counts = useMemo(() => {
-    const c = { loan: 0, member: 0, penalty: 0, gcash: 0, signoff: 0, payment: 0, release: 0 } as Record<ActionFilter, number>;
+    const c = { loan: 0, member: 0, penalty: 0, gcash: 0, signoff: 0, payment: 0, release: 0, expense: 0 } as Record<ActionFilter, number>;
     items.forEach((i) => { c[i.filter] += 1; });
     return c;
   }, [items]);
@@ -269,6 +310,34 @@ function ActionRow({ groupId, item, ctx, last, onOpen }: { groupId: string; item
       return <GcashRow groupId={groupId} date={item.date} last={last} compact={ctx.compact} onPress={onPress} />;
     case 'signoff':
       return <SignoffRow i={item.signoff} last={last} onPress={onPress} />;
+    case 'expense':
+      return (
+        <QueueRow
+          Icon={Receipt}
+          tone={intent.warning}
+          tag={item.expense.status === 'returned' ? 'Expense to fix' : 'Expense to approve'}
+          title={item.expense.description || CATEGORY_LABEL[item.expense.category]}
+          lines={[`${expenseRef(item.expense)} · ${CATEGORY_LABEL[item.expense.category]}`, item.expense.status === 'returned' ? (item.expense.return_reason ?? 'Returned') : `Recorded ${whenLabel(item.date)}`]}
+          amount={formatPeso(item.expense.amount)}
+          last={last}
+          compact={ctx.compact}
+          onPress={onPress}
+        />
+      );
+    case 'payment':
+      return (
+        <QueueRow
+          Icon={HandCoins}
+          tone={intent.success}
+          tag={item.payment.kind === 'contribution' ? 'Contribution to approve' : 'Repayment to approve'}
+          title={item.payment.name}
+          lines={[`Sent ${whenLabel(item.date)}`]}
+          amount={formatPeso(item.payment.amount)}
+          last={last}
+          compact={ctx.compact}
+          onPress={onPress}
+        />
+      );
   }
 }
 
@@ -372,6 +441,8 @@ export function ActionList({ groupId, items, onChanged, footer, compact }: { gro
       case 'penalty': return go('/(app)/[groupId]/penalties');
       case 'gcash': return go('/(app)/[groupId]/group/settings');
       case 'signoff': return go('/(app)/[groupId]/verify/[key]', { key: item.signoff.key });
+      case 'expense': return go('/(app)/[groupId]/expenses/[id]', { id: item.expense.id });
+      case 'payment': return go(item.payment.kind === 'contribution' ? '/(app)/[groupId]/contributions/confirm' : '/(app)/[groupId]/loans/record-repayment');
     }
   }
 

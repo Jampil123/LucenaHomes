@@ -14,7 +14,7 @@ export const HELP_SECTIONS: HelpSection[] = [
     items: [
       {
         q: 'What is KapitPondo?',
-        a: 'KapitPondo is a digital paluwagan / cooperative fund manager. It records money that moves outside the app — cash, bank, or e-wallet transfers — but never holds or moves funds itself. Payments are posted with their proof the moment they\'re sent, and money only goes out when one officer approves it and the other releases it.',
+        a: 'KapitPondo is a digital paluwagan / cooperative fund manager. It records money that moves outside the app — cash, bank, or e-wallet transfers — but never holds or moves funds itself. A payment counts in the group fund once the Treasurer checks it arrived and approves it, and money only goes out when one officer approves it and the other releases it.',
       },
       {
         q: 'How do I join a group?',
@@ -71,11 +71,11 @@ export const HELP_SECTIONS: HelpSection[] = [
       },
       {
         q: 'What counts as proof of a contribution?',
-        a: 'A photo of the receipt, bank transfer confirmation, or e-wallet (e.g. GCash) screenshot for the exact amount you paid. It posts to the ledger as soon as you send it, and your Treasurer checks that the money arrived.',
+        a: 'A photo of the receipt, bank transfer confirmation, or e-wallet (e.g. GCash) screenshot for the exact amount you paid. The Treasurer checks it against the money received and approves it — only then does it count toward your capital and the group fund.',
       },
       {
-        q: 'What if my payment is posted but the money never arrived?',
-        a: 'The Treasurer requests a correction and the Organizer approves it. Your contribution goes back to Rejected and you\'re asked to pay again. Both entries stay in the ledger so everyone can see what happened.',
+        q: 'Why does my payment still say "Waiting for approval"?',
+        a: 'Payments count only after the Treasurer checks the money arrived and approves it (the Organizer approves the Treasurer\'s own). If something doesn\'t match, it\'s rejected with a reason and you can pay again.',
       },
     ],
   },

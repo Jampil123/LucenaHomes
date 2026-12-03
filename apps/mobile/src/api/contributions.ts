@@ -11,7 +11,7 @@ export interface ProofReading {
   read: boolean;
 }
 
-/** Submitting posts right away (migration 0082), so new rows land as 'approved'. 'submitted'/'confirmed' only appear on rows from before then. */
+/** 'submitted' = waiting for approval (0083); 'approved' = posted to the ledger. 'confirmed' only appears on older rows. */
 export type ContributionStatus = 'pending' | 'submitted' | 'confirmed' | 'approved' | 'rejected' | 'late';
 export type PaymentMethod = 'gcash' | 'cash' | 'bank_transfer' | 'other';
 
@@ -43,7 +43,7 @@ export interface Contribution {
   is_walk_in: boolean;
   /** Who recorded this, by name — the payer for a self-submission, an officer for a walk-in. */
   recorder: { full_name: string } | null;
-  /** Who verified it under the old two-step flow; null for anything posted since migration 0082. */
+  /** Who approved it — the Treasurer, or the Organizer for the Treasurer's own. */
   approver: { full_name: string } | null;
   /** Old two-step flow only: who confirmed the money arrived, and when. */
   confirmed_by?: string | null;
@@ -70,7 +70,7 @@ export interface SubmitContributionInput {
   payment_method?: PaymentMethod;
   proof_url?: string;
   external_reference?: string;
-  /** Officers only — record a walk-in payment on this member's behalf (TC-018). Posts right away; the member is told and can dispute it. */
+  /** Officers only — record a walk-in payment on this member's behalf (TC-018). Posts right away when the Treasurer records it; otherwise it waits for the Treasurer's approval. */
   membership_id?: string;
 }
 
@@ -80,7 +80,7 @@ export interface ContributionFilters extends Record<string, string | undefined> 
   membership_id?: string; // officers only
 }
 
-/** POST — submit a contribution. It posts to the ledger right away (status: approved). */
+/** POST — submit a contribution. It waits for approval (status: submitted), except cash the Treasurer records, which posts right away. */
 export function submitContribution(groupId: string, input: SubmitContributionInput) {
   return api.post<{ contribution: Contribution }>(`/api/groups/${groupId}/contributions`, input);
 }
@@ -92,6 +92,16 @@ export async function listContributions(groupId: string, filters: ContributionFi
     filters,
   );
   return res.contributions;
+}
+
+/** POST — approve a pending contribution (the Treasurer; the Organizer for the Treasurer's own). Posts it to the ledger. */
+export function approveContribution(groupId: string, contributionId: string) {
+  return api.post<{ message: string; ledgerEntry: unknown }>(`/api/groups/${groupId}/contributions/${contributionId}/approve`);
+}
+
+/** POST — reject a pending contribution with a reason the member sees. Nothing was posted. */
+export function rejectContribution(groupId: string, contributionId: string, reason: string) {
+  return api.post<{ message: string; contribution: Contribution }>(`/api/groups/${groupId}/contributions/${contributionId}/reject`, { reason });
 }
 
 /** POST — read (or re-read) the proof now, for records submitted before proofs were read automatically. */

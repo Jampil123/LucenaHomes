@@ -13,7 +13,7 @@
  *   const res = await submit({ cycle_id, amount: toAmountString(input)!, payment_method, proof_url });
  *   if (res) refetch?.();
  *
- * Submitting posts right away (migration 0082) — there's no approve step.
+ * A submitted contribution waits for the Treasurer's approval (0083).
  */
 import { useCallback } from 'react';
 import { useQuery, useAction } from '../../hooks/useApi';

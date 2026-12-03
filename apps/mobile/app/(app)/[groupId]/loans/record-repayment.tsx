@@ -4,19 +4,27 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeInLeft, FadeInRight } from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { X, Receipt, FileText, ChevronRight } from 'lucide-react-native';
+import { Alert } from '@/lib/alert';
+import { toast } from '@/components/ui/Toast';
+import { ReasonPrompt } from '@/components/ui/ReasonPrompt';
+import { useAuth } from '@/context/AuthContext';
+import { useActiveGroup } from '@/context/GroupContext';
+import { useQuery } from '@/hooks/useApi';
+import { listMembers } from '@/api/groups';
 import { Text } from '@/components/ui/Text';
 import { Avatar } from '@/components/ui/Avatar';
 import { PillFilters } from '@/components/shared/PillFilters';
 import { BandHeader } from '@/components/shared/DashboardBand';
 import { semantic, intent, shadowToken } from '@/theme/colors';
 import { formatPeso } from '@/lib/money';
-import { headLabel, type Loan, type LoanPayment } from '@/api/lending';
+import { headLabel, approveRepayment, rejectRepayment, type Loan, type LoanPayment } from '@/api/lending';
 import { useLoans, useRepayments } from '@/features/lending/lending.hooks';
 import { loanSchedule, paymentLabel, monthKeyOf, dateOfMonthKey, type Installment } from '@/features/lending/loanSchedule';
 import { compareToProof, matchLabel } from '@/features/signoff/proofMatch';
+import { paymentApprover } from '@/features/signoff/signoff';
 import { PeriodSwitcher } from '@/features/contributions/PeriodSwitcher';
 
-type Tab = 'received' | 'record' | 'returned';
+type Tab = 'pending' | 'received' | 'record' | 'returned';
 
 function loanName(l: Loan): string {
   const name = l.membership?.members?.full_name ?? 'Member';
@@ -87,12 +95,18 @@ function LoanMonthRow({ loan: l, inst, tag, onPress }: { loan: Loan; inst: Insta
   );
 }
 
-// Repayments post the moment they're submitted (migration 0082). This is the
-// Treasurer's check afterwards, and where cash repayments are recorded.
+// A repayment waits as Pending until the Treasurer checks it arrived and
+// approves it (the Organizer approves the Treasurer's own) — only then does it
+// post (migration 0083). Also where cash repayments are recorded.
 export default function RecordRepayment() {
   const { groupId } = useLocalSearchParams<{ groupId: string }>();
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>('received');
+  const { member } = useAuth();
+  const { role } = useActiveGroup();
+  const [tab, setTab] = useState<Tab>('pending');
+  const roster = useQuery(() => listMembers(groupId!), [groupId]);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<LoanPayment | null>(null);
 
   const loans = useLoans(groupId!, {});
   const repayments = useRepayments(groupId!);
@@ -104,6 +118,40 @@ export default function RecordRepayment() {
   // Received: posted repayments, newest first. Returned: reversed after posting.
   const receivedRows = rows.filter((p) => p.status === 'paid' && p.external_reference !== 'Withdrawal settlement');
   const returnedRows = rows.filter((p) => p.status === 'rejected');
+  // Pending: waiting for approval and mine to approve — never a repayment on my own loan.
+  const roleByMember = new Map((roster.data ?? []).map((m) => [m.member_id, m.role]));
+  const pendingRows = rows.filter((p) => (p.status === 'submitted' || p.status === 'confirmed')
+    && p.loans?.membership?.member_id !== member?.id
+    && paymentApprover(roleByMember.get(p.loans?.membership?.member_id ?? '')) === role);
+
+  async function onApprove(p: LoanPayment) {
+    setBusyId(p.id);
+    try {
+      await approveRepayment(groupId!, p.id);
+      toast(`${formatPeso(p.amount)} approved and posted`);
+      repayments.refetch(); loans.refetch();
+    } catch (e) {
+      Alert.alert('Could not approve', (e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onReject(reason: string) {
+    const p = rejecting;
+    setRejecting(null);
+    if (!p) return;
+    setBusyId(p.id);
+    try {
+      await rejectRepayment(groupId!, p.id, reason);
+      toast('Rejected — the borrower has been told why');
+      repayments.refetch();
+    } catch (e) {
+      Alert.alert('Could not reject', (e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   const totalOutstanding = activeLoans.reduce((s, l) => s + Number(l.outstanding_balance), 0);
   const totalInterestEarned = rows.filter((p) => p.status === 'paid').reduce((s, p) => s + Number(p.interest_portion || 0), 0);
@@ -203,6 +251,7 @@ export default function RecordRepayment() {
 
         <PillFilters<Tab>
           options={[
+            { key: 'pending', label: 'Pending', count: pendingRows.length, hot: pendingRows.length > 0 },
             { key: 'received', label: 'Received', count: receivedRows.length },
             { key: 'record', label: 'Record new' },
             { key: 'returned', label: 'Returned', count: returnedRows.length, hot: returnedRows.length > 0 },
@@ -210,6 +259,60 @@ export default function RecordRepayment() {
           value={tab}
           onChange={setTab}
         />
+
+        {/* ================= PENDING ================= */}
+        {tab === 'pending' && (
+          repayments.loading ? <ActivityIndicator color={semantic.brand} style={{ marginTop: 20 }} /> :
+          pendingRows.length === 0 ? (
+            <View style={{ alignItems: 'center', paddingVertical: 40, gap: 6 }}>
+              <Text variant="h3" style={{ fontSize: 16 }}>Nothing to approve</Text>
+              <Text variant="body" color="secondary">Repayments waiting for your approval show up here.</Text>
+            </View>
+          ) : (
+            <View style={{ gap: 12, marginTop: 16 }}>
+              <Text variant="caption" color="secondary" style={{ paddingHorizontal: 2 }}>
+                Check each one arrived, then approve it. It comes off the loan only once approved.
+              </Text>
+              {pendingRows.map((p) => {
+                const proof = p.proof_signed_url
+                  ? matchLabel(compareToProof({ amount: p.amount, reference: p.external_reference, recordedAt: p.created_at, payer: repaymentName(p) }, p.proof_reading, true))
+                  : null;
+                return (
+                  <View key={p.id} style={[{ backgroundColor: semantic.card, borderRadius: 18, overflow: 'hidden' }, shadowToken.soft]}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, paddingBottom: 0 }}>
+                      <Avatar name={repaymentName(p)} uri={p.loans?.membership?.members?.avatar_url} size={44} />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ fontSize: 14, fontFamily: 'Poppins_500Medium', color: semantic.textPrimary }} numberOfLines={2}>{repaymentName(p)}</Text>
+                        <Text style={{ fontSize: 16, fontFamily: 'Poppins_700Bold', color: semantic.dashCard, marginTop: 2 }}>{formatPeso(p.amount)}</Text>
+                        <Text variant="caption" color="secondary" style={{ marginTop: 1 }}>
+                          Sent {timeAgo(p.created_at)}{p.external_reference ? ` · ref ${p.external_reference}` : ''}{p.is_walk_in ? ` · recorded by ${p.recorder?.full_name ?? 'an officer'}` : ''}
+                        </Text>
+                      </View>
+                      {p.proof_signed_url ? (
+                        <Pressable onPress={() => setViewProof(p)} hitSlop={6} style={{ backgroundColor: semantic.surfaceAlt, borderRadius: 9, padding: 8 }}>
+                          <FileText size={16} color={semantic.brandDark} />
+                        </Pressable>
+                      ) : null}
+                    </View>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 14, paddingTop: 10 }}>
+                      {!p.proof_signed_url && !p.is_walk_in ? <Tag label="No proof attached" tone="late" /> : null}
+                      {proof && proof.tone === 'bad' ? <Tag label={`Proof: ${proof.text}`} tone="late" /> : null}
+                      {proof && proof.tone === 'good' ? <Tag label={proof.text} tone="posted" /> : null}
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 8, padding: 14 }}>
+                      <Pressable onPress={() => setRejecting(p)} disabled={busyId === p.id} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 11, borderRadius: 11, borderWidth: 1.5, borderColor: semantic.borderStrong }}>
+                        <Text variant="label" style={{ fontSize: 13, color: semantic.textSecondary }}>Reject</Text>
+                      </Pressable>
+                      <Pressable onPress={() => onApprove(p)} disabled={busyId === p.id} style={{ flex: 1.4, alignItems: 'center', justifyContent: 'center', paddingVertical: 11, borderRadius: 11, backgroundColor: semantic.brandDark, opacity: busyId === p.id ? 0.6 : 1 }}>
+                        {busyId === p.id ? <ActivityIndicator color="#fff" /> : <Text variant="label" style={{ fontSize: 13, color: '#fff' }}>Approve</Text>}
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )
+        )}
 
         {/* ================= RECEIVED ================= */}
         {tab === 'received' && (
@@ -222,7 +325,7 @@ export default function RecordRepayment() {
           ) : (
             <View style={{ gap: 12, marginTop: 16 }}>
               <Text variant="caption" color="secondary" style={{ paddingHorizontal: 2 }}>
-                These are already posted. Check each one arrived — if it didn&apos;t, open it and request a correction.
+                Approved and posted. If one turns out wrong, open it and request a correction.
               </Text>
               {receivedRows.map((p) => {
                 const proof = p.proof_signed_url
@@ -308,7 +411,7 @@ export default function RecordRepayment() {
                       {handledRows.map(({ loan: l, inst }) => (
                         <LoanMonthRow
                           key={l.id} loan={l} inst={inst} onPress={() => goToRecordScreen(l)}
-                          tag={<Tag label={isFutureMonth ? 'Paid in advance' : 'Posted'} tone="posted" />}
+                          tag={inst.kind === 'review' ? <Tag label="Waiting for approval" tone="review" /> : <Tag label={isFutureMonth ? 'Paid in advance' : 'Posted'} tone="posted" />}
                         />
                       ))}
                     </View>
@@ -354,7 +457,7 @@ export default function RecordRepayment() {
             returnedRows.length === 0 ? (
               <View style={{ alignItems: 'center', paddingVertical: 40, gap: 6 }}>
                 <Text variant="h3" style={{ fontSize: 16 }}>Nothing returned</Text>
-                <Text variant="body" color="secondary">Repayments reversed after posting show up here.</Text>
+                <Text variant="body" color="secondary">Repayments rejected or reversed show up here.</Text>
               </View>
             ) : (
               <View style={{ gap: 10 }}>
@@ -379,7 +482,7 @@ export default function RecordRepayment() {
                   </View>
                 ))}
                 <Text variant="caption" color="muted" style={{ lineHeight: 16, paddingHorizontal: 2 }}>
-                  The original entry and its reversal both stay in the ledger.
+                  A rejected repayment was never posted. A reversed one keeps both entries in the ledger.
                 </Text>
               </View>
             )}
@@ -409,6 +512,16 @@ export default function RecordRepayment() {
         </Pressable>
       </Modal>
 
+      <ReasonPrompt
+        visible={!!rejecting}
+        title={rejecting ? `Reject ${repaymentName(rejecting)}'s repayment?` : 'Reject repayment'}
+        placeholder="What needs to be fixed? (shown to the borrower)"
+        confirmLabel="Reject"
+        destructive
+        required
+        onCancel={() => setRejecting(null)}
+        onConfirm={onReject}
+      />
     </SafeAreaView>
   );
 }

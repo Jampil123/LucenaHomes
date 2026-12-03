@@ -1,7 +1,7 @@
 import { View, Pressable, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
-  ScrollText, ArrowUpCircle, PiggyBank, HandCoins, CalendarClock, Clock, Clock3, Download,
+  ScrollText, ArrowUpCircle, PiggyBank, HandCoins, CalendarClock, Clock, Clock3, Download, Receipt,
 } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { ScrollTileRow, type TileAction } from '@/components/shared/ScrollTileRow';
@@ -26,7 +26,7 @@ function SectionHead({ title, aside, tone, onAsidePress, top = 14 }: { title: st
 }
 
 /* ---------------- Cash card: one reconciled statement ---------------- */
-/** One statement line. `pending` is already counted in the amount, and noted under it until verified. */
+/** One statement line. `pending` (waiting for approval) is noted under it, never added to it. */
 function CashRow({ label, amount, tone, pending = 0 }: { label: string; amount: number; tone: 'pos' | 'neg'; pending?: number }) {
   const sign = tone === 'pos' ? '+' : '−';
   const color = tone === 'pos' ? intent.success.text : intent.danger.text;
@@ -34,12 +34,12 @@ function CashRow({ label, amount, tone, pending = 0 }: { label: string; amount: 
     <View>
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         <Text style={{ fontSize: 12, lineHeight: 15, fontFamily: 'Poppins_500Medium', color: semantic.textSecondary }}>{label}</Text>
-        <Text style={{ marginLeft: 'auto', fontSize: 12, lineHeight: 15, fontFamily: 'Poppins_700Bold', color }}>{sign}{formatPeso(amount + pending)}</Text>
+        <Text style={{ marginLeft: 'auto', fontSize: 12, lineHeight: 15, fontFamily: 'Poppins_700Bold', color }}>{sign}{formatPeso(amount)}</Text>
       </View>
       {pending > 0 ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 3 }}>
           <Clock3 size={9} color={intent.info.text} strokeWidth={2.4} />
-          <Text style={{ fontSize: 10, lineHeight: 13, fontFamily: 'Poppins_500Medium', color: intent.info.text }}>{formatPeso(pending)} not verified yet</Text>
+          <Text style={{ fontSize: 10, lineHeight: 13, fontFamily: 'Poppins_500Medium', color: intent.info.text }}>+ {formatPeso(pending)} waiting for approval</Text>
         </View>
       ) : null}
     </View>
@@ -54,10 +54,10 @@ function CashCard({ groupId }: { groupId: string }) {
   const repayments = Number(data?.total_loan_repayments ?? 0);
   const disbursed = Number(data?.total_loan_disbursements ?? 0);
   const distributed = Number(data?.total_distributions ?? 0);
+  const expenses = Number(data?.total_expenses ?? 0);
   const pendingContrib = Number(data?.pending_contributions ?? 0);
   const pendingRepaid = Number(data?.pending_loan_repayments ?? 0);
   const pendingReleased = Number(data?.pending_loan_releases ?? 0);
-  const pending = pendingContrib + pendingRepaid;
   const owedBack = Number(data?.out_on_loan ?? 0);
 
   return (
@@ -75,13 +75,14 @@ function CashCard({ groupId }: { groupId: string }) {
       {loading ? (
         <ActivityIndicator color={semantic.brand} style={{ alignSelf: 'flex-start', marginVertical: 4 }} />
       ) : (
-        <Text style={{ fontSize: 26, fontFamily: 'Poppins_700Bold', color: semantic.textPrimary, letterSpacing: -0.7 }}>{formatPeso(Number(data?.available_cash ?? 0) + pending)}</Text>
+        <Text style={{ fontSize: 26, fontFamily: 'Poppins_700Bold', color: semantic.textPrimary, letterSpacing: -0.7 }}>{formatPeso(Number(data?.available_cash ?? 0))}</Text>
       )}
 
       <View style={[glassPanel, { marginTop: 10, padding: 12, gap: 4 }]}>
         <CashRow label="Contributions received" amount={contributions} pending={pendingContrib} tone="pos" />
         <CashRow label="Loan repayments received" amount={repayments} pending={pendingRepaid} tone="pos" />
         <CashRow label="Loans released" amount={disbursed} pending={pendingReleased} tone="neg" />
+        {expenses > 0 ? <CashRow label="Expenses paid" amount={expenses} tone="neg" /> : null}
         {distributed > 0 ? <CashRow label="Distributions paid" amount={distributed} tone="neg" /> : null}
 
         {owedBack > 0 ? (
@@ -100,6 +101,8 @@ function CashCard({ groupId }: { groupId: string }) {
 const ACTIONS: TileAction[] = [
   { label: 'Contribution', icon: ArrowUpCircle, route: 'contributions/confirm', params: { tab: 'record' } },
   { label: 'Loan Repayment', icon: HandCoins, route: 'loans/record-repayment' },
+  { label: 'Record Expense', icon: Receipt, route: 'expenses/new' },
+  { label: 'Expenses', icon: Receipt, route: 'expenses' },
   { label: 'Transactions', icon: ScrollText, route: 'reports/my-transactions' },
   { label: 'Group Ledger', icon: PiggyBank, route: 'reports/group-ledger' },
   { label: 'Year-End Distribution', icon: CalendarClock, route: 'distribution/year-end' },

@@ -113,7 +113,7 @@ export function useCancelLoan(groupId: string) {
   return useAction((loanId: string) => cancelLoan(groupId, loanId));
 }
 
-/** Submit a repayment — the borrower's own, or an officer recording on the borrower's behalf. It posts right away. */
+/** Submit a repayment — the borrower's own, or an officer recording on the borrower's behalf. It waits for approval unless the Treasurer recorded it. */
 export function useSubmitRepayment(groupId: string) {
   return useAction((loanId: string, input: SubmitRepaymentInput) =>
     submitRepayment(groupId, loanId, input),

@@ -17,6 +17,14 @@ const GROUP_SCREEN: Record<string, string> = {
   'reversal.to_approve': 'signoffs',
   'reversal.rejected': 'reports/group-ledger',
   'penalty.to_review': 'penalties',
+  // expenses
+  'expense.to_approve': 'expenses',
+  'expense.approved': 'expenses',
+  'expense.returned': 'expenses',
+  'expense.posted': 'expenses',
+  // payments waiting for the officer's approval
+  'contribution.to_approve': 'contributions/confirm',
+  'loan.repayment_to_approve': 'loans/record-repayment',
   // the Treasurer's check on money that already posted
   'contribution.received': 'contributions/confirm',
   'contribution.disputed': 'contributions/confirm',

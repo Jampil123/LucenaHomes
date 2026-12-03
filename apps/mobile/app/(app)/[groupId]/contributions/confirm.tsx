@@ -1,9 +1,14 @@
 import { useCallback, useMemo, useState } from 'react';
-import { View, ScrollView, Pressable, ActivityIndicator } from 'react-native';
+import { View, ScrollView, Pressable, ActivityIndicator, Image, Modal } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Animated, { FadeInLeft, FadeInRight } from 'react-native-reanimated';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { ChevronRight } from 'lucide-react-native';
+import { Alert } from '@/lib/alert';
+import { toast } from '@/components/ui/Toast';
+import { ReasonPrompt } from '@/components/ui/ReasonPrompt';
+import { useAuth } from '@/context/AuthContext';
+import { useActiveGroup } from '@/context/GroupContext';
 import { Text } from '@/components/ui/Text';
 import { Avatar } from '@/components/ui/Avatar';
 import { PillFilters } from '@/components/shared/PillFilters';
@@ -12,7 +17,7 @@ import { semantic, intent, shadowToken } from '@/theme/colors';
 import { formatPeso } from '@/lib/money';
 import { useQuery } from '@/hooks/useApi';
 import { listMembers, type GroupMember } from '@/api/groups';
-import { type Contribution } from '@/api/contributions';
+import { type Contribution, approveContribution, rejectContribution } from '@/api/contributions';
 import { useContributions } from '@/features/contributions/contributions.hooks';
 import { useActiveCycle } from '@/features/cycles/cycles.hooks';
 import { currentPeriodIndex, cyclePeriods, periodLabel } from '@/features/contributions/periods';
@@ -20,8 +25,9 @@ import { computePeriodSummary } from '@/features/contributions/periodSummary';
 import { CollectionSummaryCard } from '@/features/contributions/CollectionSummaryCard';
 import { PeriodSwitcher } from '@/features/contributions/PeriodSwitcher';
 import { compareToProof, matchLabel } from '@/features/signoff/proofMatch';
+import { paymentApprover } from '@/features/signoff/signoff';
 
-type Tab = 'received' | 'record' | 'returned';
+type Tab = 'pending' | 'received' | 'record' | 'returned';
 
 const METHOD_LABEL: Record<string, string> = { gcash: 'GCash', cash: 'Cash', bank_transfer: 'Bank transfer', other: 'Other' };
 
@@ -71,13 +77,19 @@ function Tag({ label, tone }: { label: string; tone: 'late' | 'due' | 'review' |
 }
 
 
-// Payments post the moment they're submitted (migration 0082). This is the
-// Treasurer's check afterwards: what came in, anything that looks off, and a
-// correction request when money never arrived.
+// A payment waits as Pending until the Treasurer checks it arrived and approves
+// it (the Organizer approves the Treasurer's own) — only then does it count in
+// the group fund (migration 0083). Received lists what's posted; a payment that
+// turns out wrong later is fixed with a correction from its ledger entry.
 export default function ReceivedContributions() {
   const { groupId, tab: initialTab } = useLocalSearchParams<{ groupId: string; tab?: string }>();
   const router = useRouter();
-  const [tab, setTab] = useState<Tab>(initialTab === 'record' ? 'record' : 'received');
+  const { member } = useAuth();
+  const { role } = useActiveGroup();
+  const [tab, setTab] = useState<Tab>(initialTab === 'record' ? 'record' : initialTab === 'received' ? 'received' : 'pending');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<Contribution | null>(null);
+  const [viewing, setViewing] = useState<string | null>(null);
 
   const { cycle } = useActiveCycle(groupId!);
   const all = useContributions(groupId!, cycle?.id ? { cycle_id: cycle.id } : {});
@@ -104,6 +116,40 @@ export default function ReceivedContributions() {
   // Returned: payments reversed after posting (e.g. the money never arrived).
   const receivedRows = rows.filter((c) => c.status === 'approved' && Number(c.amount) > 0);
   const returnedRows = rows.filter((c) => c.status === 'rejected');
+  // Pending: waiting for approval, and mine to approve — never my own payment.
+  const roleByMembership = useMemo(() => new Map(roster.map((m) => [m.id, m.role])), [roster]);
+  const pendingRows = rows.filter((c) => (c.status === 'submitted' || c.status === 'confirmed')
+    && c.memberships?.member_id !== member?.id
+    && paymentApprover(roleByMembership.get(c.membership_id)) === role);
+
+  async function onApprove(c: Contribution) {
+    setBusyId(c.id);
+    try {
+      await approveContribution(groupId!, c.id);
+      toast(`${formatPeso(c.amount)} approved — added to the group fund`);
+      all.refetch();
+    } catch (e) {
+      Alert.alert('Could not approve', (e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function onReject(reason: string) {
+    const c = rejecting;
+    setRejecting(null);
+    if (!c) return;
+    setBusyId(c.id);
+    try {
+      await rejectContribution(groupId!, c.id, reason);
+      toast('Rejected — the member has been told why');
+      all.refetch();
+    } catch (e) {
+      Alert.alert('Could not reject', (e as Error).message);
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   // ---- Month switcher: changes the month in place (slides), across the whole cycle ----
   // Earlier months to catch up on, later ones for walk-in advance payments —
@@ -157,6 +203,58 @@ export default function ReceivedContributions() {
     router.push({ pathname: '/(app)/[groupId]/contributions/record' as any, params: { groupId, membershipId: m.id } });
   }
 
+  // One payment card. Pending ones show the proof and Approve / Reject; posted ones open their ledger entry.
+  function paymentCard(c: Contribution, pending: boolean) {
+                const heads = headsById.get(c.membership_id) ?? 1;
+                // A top-up pays a balance (any amount up to it); credit lowers what's sent (0068).
+                const creditApplied = Number(c.credit_applied ?? 0);
+                const expectedAmt = cycle && !c.top_up_of ? Number(cycle.contribution_amount) * heads - creditApplied : null;
+                const mismatch = expectedAmt != null && Math.abs(Number(c.amount) - expectedAmt) > 0.01;
+                // Same reference used by another live (non-rejected) row in this cycle —
+                // computed from already-loaded rows, not a fresh check per card.
+                const isDuplicateRef = !!c.external_reference && (refCounts.get(c.external_reference) ?? 0) > 1;
+                const noProof = !c.proof_signed_url;
+                const proof = noProof ? null : matchLabel(compareToProof({ amount: c.amount, reference: c.external_reference, recordedAt: c.created_at, payer: nameOf(c) }, c.proof_reading, true));
+                return (
+                  <Pressable key={c.id} onPress={() => (pending ? c.proof_signed_url && setViewing(c.proof_signed_url) : openEntry(c))} style={[{ backgroundColor: semantic.card, borderRadius: 18, overflow: 'hidden' }, shadowToken.soft]}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, paddingBottom: 0 }}>
+                      <Avatar name={nameOf(c)} uri={c.memberships?.members?.avatar_url} size={48} />
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={{ fontSize: 14, fontFamily: 'Poppins_500Medium', color: semantic.textPrimary }} numberOfLines={2}>{nameOf(c)}</Text>
+                        <Text style={{ fontSize: 16, fontFamily: 'Poppins_700Bold', color: semantic.dashCard, marginTop: 2 }}>{formatPeso(c.amount)}</Text>
+                        <Text variant="caption" color="secondary" style={{ marginTop: 1 }}>
+                          {METHOD_LABEL[c.payment_method ?? ''] ?? 'Payment'} · {heads} head{heads === 1 ? '' : 's'} · {pending ? 'sent' : 'posted'} {timeAgo(c.created_at)}
+                        </Text>
+                      </View>
+                      {pending && c.proof_signed_url ? (
+                        <Image source={{ uri: c.proof_signed_url }} style={{ width: 46, height: 46, borderRadius: 10, backgroundColor: semantic.surfaceAlt }} />
+                      ) : pending ? null : <ChevronRight size={18} color={semantic.textMuted} />}
+                    </View>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, padding: 14, paddingBottom: 0 }}>
+                      {c.external_reference ? <Fact label="Ref" value={c.external_reference} /> : <Fact value="No reference number" tone="warn" />}
+                      <Fact label="Sent" value={shortDate(c.created_at)} />
+                      {c.top_up_of ? <Fact value="Balance top-up (heads went up)" /> : null}
+                      {creditApplied > 0 ? <Fact label="Credit applied" value={formatPeso(creditApplied)} /> : null}
+                      {mismatch ? <Fact label="Amount differs · expected" value={formatPeso(expectedAmt)} tone="warn" /> : null}
+                      {isDuplicateRef ? <Fact value="Duplicate reference" tone="late" /> : null}
+                      {noProof ? <Fact value={c.is_walk_in ? 'Cash, no slip photo' : 'No proof attached'} tone={c.is_walk_in ? undefined : 'late'} /> : null}
+                      {proof && proof.tone === 'bad' ? <Fact value={`Proof: ${proof.text}`} tone="late" /> : null}
+                      {c.is_walk_in ? <Fact label="Recorded by" value={c.recorder?.full_name ?? 'an officer'} /> : null}
+                    </View>
+                    {pending ? (
+                      <View style={{ flexDirection: 'row', gap: 8, padding: 14 }}>
+                        <Pressable onPress={() => setRejecting(c)} disabled={busyId === c.id} style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 11, borderRadius: 11, borderWidth: 1.5, borderColor: semantic.borderStrong }}>
+                          <Text variant="label" style={{ fontSize: 13, color: semantic.textSecondary }}>Reject</Text>
+                        </Pressable>
+                        <Pressable onPress={() => onApprove(c)} disabled={busyId === c.id} style={{ flex: 1.4, alignItems: 'center', justifyContent: 'center', paddingVertical: 11, borderRadius: 11, backgroundColor: semantic.brandDark, opacity: busyId === c.id ? 0.6 : 1 }}>
+                          {busyId === c.id ? <ActivityIndicator color="#fff" /> : <Text variant="label" style={{ fontSize: 13, color: '#fff' }}>Approve</Text>}
+                        </Pressable>
+                      </View>
+                    ) : <View style={{ height: 14 }} />}
+                  </Pressable>
+                );
+  }
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: semantic.background }} edges={[]}>
       <BandHeader title="Contributions" />
@@ -186,6 +284,7 @@ export default function ReceivedContributions() {
 
         <PillFilters<Tab>
           options={[
+            { key: 'pending', label: 'Pending', count: pendingRows.length, hot: pendingRows.length > 0 },
             { key: 'received', label: 'Received', count: receivedRows.length },
             { key: 'record', label: 'Record new' },
             { key: 'returned', label: 'Returned', count: returnedRows.length, hot: returnedRows.length > 0 },
@@ -193,6 +292,24 @@ export default function ReceivedContributions() {
           value={tab}
           onChange={setTab}
         />
+
+        {/* ================= PENDING ================= */}
+        {tab === 'pending' && (
+          all.loading ? <ActivityIndicator color={semantic.brand} style={{ marginTop: 20 }} /> :
+          pendingRows.length === 0 ? (
+            <View style={{ alignItems: 'center', paddingVertical: 40, gap: 6 }}>
+              <Text variant="h3" style={{ fontSize: 16 }}>Nothing to approve</Text>
+              <Text variant="body" color="secondary">Payments waiting for your approval show up here.</Text>
+            </View>
+          ) : (
+            <View style={{ gap: 12, marginTop: 16 }}>
+              <Text variant="caption" color="secondary" style={{ paddingHorizontal: 2 }}>
+                Check each one arrived, then approve it. It counts in the group fund only once approved.
+              </Text>
+              {pendingRows.map((c) => paymentCard(c, true))}
+            </View>
+          )
+        )}
 
         {/* ================= RECEIVED ================= */}
         {tab === 'received' && (
@@ -205,47 +322,9 @@ export default function ReceivedContributions() {
           ) : (
             <View style={{ gap: 12, marginTop: 16 }}>
               <Text variant="caption" color="secondary" style={{ paddingHorizontal: 2 }}>
-                These are already posted. Check each one arrived — if it didn&apos;t, open it and request a correction.
+                Approved and in the group fund. If one turns out wrong, open it and request a correction.
               </Text>
-              {receivedRows.map((c) => {
-                const heads = headsById.get(c.membership_id) ?? 1;
-                // A top-up pays a balance (any amount up to it); credit lowers what's sent (0068).
-                const creditApplied = Number(c.credit_applied ?? 0);
-                const expectedAmt = cycle && !c.top_up_of ? Number(cycle.contribution_amount) * heads - creditApplied : null;
-                const mismatch = expectedAmt != null && Math.abs(Number(c.amount) - expectedAmt) > 0.01;
-                // Same reference used by another live (non-rejected) row in this cycle —
-                // computed from already-loaded rows, not a fresh check per card.
-                const isDuplicateRef = !!c.external_reference && (refCounts.get(c.external_reference) ?? 0) > 1;
-                const noProof = !c.proof_signed_url;
-                const proof = noProof ? null : matchLabel(compareToProof({ amount: c.amount, reference: c.external_reference, recordedAt: c.created_at, payer: nameOf(c) }, c.proof_reading, true));
-                return (
-                  <Pressable key={c.id} onPress={() => openEntry(c)} style={[{ backgroundColor: semantic.card, borderRadius: 18, overflow: 'hidden' }, shadowToken.soft]}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, paddingBottom: 0 }}>
-                      <Avatar name={nameOf(c)} uri={c.memberships?.members?.avatar_url} size={48} />
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={{ fontSize: 14, fontFamily: 'Poppins_500Medium', color: semantic.textPrimary }} numberOfLines={2}>{nameOf(c)}</Text>
-                        <Text style={{ fontSize: 16, fontFamily: 'Poppins_700Bold', color: semantic.dashCard, marginTop: 2 }}>{formatPeso(c.amount)}</Text>
-                        <Text variant="caption" color="secondary" style={{ marginTop: 1 }}>
-                          {METHOD_LABEL[c.payment_method ?? ''] ?? 'Payment'} · {heads} head{heads === 1 ? '' : 's'} · posted {timeAgo(c.created_at)}
-                        </Text>
-                      </View>
-                      <ChevronRight size={18} color={semantic.textMuted} />
-                    </View>
-                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4, padding: 14, paddingBottom: 0 }}>
-                      {c.external_reference ? <Fact label="Ref" value={c.external_reference} /> : <Fact value="No reference number" tone="warn" />}
-                      <Fact label="Sent" value={shortDate(c.created_at)} />
-                      {c.top_up_of ? <Fact value="Balance top-up (heads went up)" /> : null}
-                      {creditApplied > 0 ? <Fact label="Credit applied" value={formatPeso(creditApplied)} /> : null}
-                      {mismatch ? <Fact label="Amount differs · expected" value={formatPeso(expectedAmt)} tone="warn" /> : null}
-                      {isDuplicateRef ? <Fact value="Duplicate reference" tone="late" /> : null}
-                      {noProof ? <Fact value={c.is_walk_in ? 'Cash, no slip photo' : 'No proof attached'} tone={c.is_walk_in ? undefined : 'late'} /> : null}
-                      {proof && proof.tone === 'bad' ? <Fact value={`Proof: ${proof.text}`} tone="late" /> : null}
-                      {c.is_walk_in ? <Fact label="Recorded by" value={c.recorder?.full_name ?? 'an officer'} /> : null}
-                    </View>
-                    <View style={{ height: 14 }} />
-                  </Pressable>
-                );
-              })}
+              {receivedRows.map((c) => paymentCard(c, false))}
             </View>
           )
         )}
@@ -294,7 +373,7 @@ export default function ReceivedContributions() {
                             <Text style={{ fontSize: 13, fontFamily: 'Poppins_500Medium', color: semantic.textPrimary }} numberOfLines={1}>{m.members?.full_name ?? 'Member'}</Text>
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
                               <Text variant="caption" color="secondary">{m.heads} head{m.heads === 1 ? '' : 's'}</Text>
-                              <Tag label={isFutureMonth ? 'Paid in advance' : 'Posted'} tone="posted" />
+                              <Tag label={entry!.kind === 'review' ? 'Waiting for approval' : isFutureMonth ? 'Paid in advance' : 'Posted'} tone={entry!.kind === 'review' ? 'review' : 'posted'} />
                             </View>
                           </View>
                           <Text style={{ fontSize: 13, fontFamily: 'Poppins_600SemiBold', color: semantic.textMuted }}>{formatPeso(entry!.amount)}</Text>
@@ -319,7 +398,7 @@ export default function ReceivedContributions() {
             returnedRows.length === 0 ? (
               <View style={{ alignItems: 'center', paddingVertical: 40, gap: 6 }}>
                 <Text variant="h3" style={{ fontSize: 16 }}>Nothing returned</Text>
-                <Text variant="body" color="secondary">Payments reversed after posting show up here.</Text>
+                <Text variant="body" color="secondary">Payments rejected or reversed show up here.</Text>
               </View>
             ) : (
               <View style={{ gap: 10 }}>
@@ -344,7 +423,7 @@ export default function ReceivedContributions() {
                   </View>
                 ))}
                 <Text variant="caption" color="muted" style={{ lineHeight: 16, paddingHorizontal: 2 }}>
-                  The original entry and its reversal both stay in the ledger.
+                  A rejected payment was never posted. A reversed one keeps both entries in the ledger.
                 </Text>
               </View>
             )}
@@ -352,6 +431,21 @@ export default function ReceivedContributions() {
         )}
       </ScrollView>
 
+      <ReasonPrompt
+        visible={!!rejecting}
+        title={rejecting ? `Reject ${nameOf(rejecting)}'s payment?` : 'Reject payment'}
+        placeholder="What needs to be fixed? (shown to the member)"
+        confirmLabel="Reject"
+        destructive
+        required
+        onCancel={() => setRejecting(null)}
+        onConfirm={onReject}
+      />
+      <Modal visible={!!viewing} transparent animationType="fade" onRequestClose={() => setViewing(null)}>
+        <Pressable style={{ flex: 1, backgroundColor: 'rgba(20,24,26,0.85)', alignItems: 'center', justifyContent: 'center', padding: 20 }} onPress={() => setViewing(null)}>
+          {viewing ? <Image source={{ uri: viewing }} style={{ width: '100%', height: '80%' }} resizeMode="contain" /> : null}
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }

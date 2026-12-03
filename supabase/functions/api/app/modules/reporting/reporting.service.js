@@ -4,15 +4,15 @@ import supabase from '../../config/supabase.js';
 // KapitPondo — Reporting service (M8, FINAL). Read-only.
 
 
-// Contributions the treasurer approved (confirmed) but not yet verified. They
-// show on dashboards as pending; only verify posts them to the ledger. A
-// submitted one doesn't count until the treasurer approves it.
+// Contributions waiting for approval (0083): shown on dashboards as "waiting
+// for approval" and never counted in the fund — nobody has checked the money
+// arrived yet. Approving posts them to the ledger.
 async function pendingContributions(column, id) {
   const { data, error } = await supabase
     .from('contributions')
     .select('amount')
     .eq(column, id)
-    .eq('status', 'confirmed');
+    .in('status', ['submitted', 'confirmed']);
   if (error) throw error;
   return Math.round((data ?? []).reduce((sum, r) => sum + Number(r.amount), 0) * 100) / 100;
 }
@@ -30,15 +30,15 @@ function principalPortion(amount, loan) {
   return amount - Math.min(round2((amount * monthInterest) / monthly), amount);
 }
 
-// Loan repayments the treasurer approved (confirmed) but not yet verified:
-// the full amount (it's cash in) and the principal part (it comes off what's
-// on loan). loan_payments has no group_id of its own, so filter through the loan.
+// Loan repayments waiting for approval (0083): the full amount and the
+// principal part, reported alongside the totals but never counted in them.
+// loan_payments has no group_id of its own, so filter through the loan.
 async function pendingLoanRepayments(groupId) {
   const { data, error } = await supabase
     .from('loan_payments')
     .select('amount, loans!inner(group_id, principal, approved_principal, interest_rate, term_months)')
     .eq('loans.group_id', groupId)
-    .eq('status', 'confirmed');
+    .in('status', ['submitted', 'confirmed']);
   if (error) throw error;
   const rows = data ?? [];
   return {
@@ -86,7 +86,8 @@ async function groupSummary(groupId) {
     pendingLoanReleases(groupId),
   ]);
   if (error) throw error;
-  const out_on_loan = await outOnLoan(groupId, repaid.principal);
+  // Unapproved repayments don't come off what's owed until they're approved.
+  const out_on_loan = await outOnLoan(groupId, 0);
   return {
     ...(Array.isArray(data) ? data[0] : data),
     pending_contributions,

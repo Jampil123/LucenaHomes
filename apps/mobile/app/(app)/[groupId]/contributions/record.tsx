@@ -16,6 +16,7 @@ import { formatPeso, toAmountString } from '@/lib/money';
 import { uploadImage } from '@/lib/upload';
 import { useQuery } from '@/hooks/useApi';
 import { useAuth } from '@/context/AuthContext';
+import { useActiveGroup } from '@/context/GroupContext';
 import { listMembers } from '@/api/groups';
 import type { PaymentMethod } from '@/api/contributions';
 import { useContributions, useSubmitContribution } from '@/features/contributions/contributions.hooks';
@@ -67,7 +68,10 @@ export default function RecordPayment() {
     return timeline.find((e) => e.kind === 'due' || e.kind === 'late') ?? null;
   }, [cycle, target, memberContribs.data]);
 
+  const { role } = useActiveGroup();
   const isSelf = !!target && target.member_id === member?.id;
+  // The Treasurer received this cash, so recording it is the approval; anyone else's recording waits (0083).
+  const postsNow = role === 'treasurer' && !isSelf;
   // A balance left from a heads increase is collected first; advance credit
   // from a heads decrease comes off the next period — the API applies both (0068).
   const credit = target ? availableCredit(target.contribution_credit, memberContribs.data ?? []) : 0;
@@ -122,7 +126,7 @@ export default function RecordPayment() {
       });
       if (ok !== undefined) {
         // Recording posts it right away (migration 0082); the member is told.
-        toast(isSelf ? `${formatPeso(amt)} posted` : `${formatPeso(amt)} recorded and posted`);
+        toast(ok.contribution?.status === 'approved' ? `${formatPeso(amt)} recorded and posted` : `${formatPeso(amt)} recorded — waiting for the ${isSelf ? 'Organizer' : 'Treasurer'} to approve`);
         goBack(router);
       } else if (submit.error) {
         Alert.alert('Could not record', submit.error.message);
@@ -138,7 +142,7 @@ export default function RecordPayment() {
   const barNote = coveredByCredit ? 'Nothing to collect — the member can apply their credit'
     : !amtNum ? 'Enter the amount received'
     : needsRef ? `A ${methodCfg.refLabel.toLowerCase()} is required`
-    : 'Posts to the ledger right away';
+    : postsNow ? 'Posts to the ledger right away' : `Goes to the ${isSelf ? 'Organizer' : 'Treasurer'} to approve`;
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: semantic.background }} edges={['top', 'bottom']}>

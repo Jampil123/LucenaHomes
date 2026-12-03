@@ -3,9 +3,9 @@ import { View, Pressable, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import Svg, { Circle } from 'react-native-svg';
 import {
-  ArrowUpCircle, Coins, Users, BarChart3, ArrowRight,
+  ArrowUpCircle, Coins, BarChart3, ArrowRight,
   CheckCircle2, Clock3, AlertTriangle, HelpCircle,
-  Wallet, Layers,
+  Wallet, Layers, Receipt,
 } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { DashboardBand, FoldTarget, glassPanel, onBandText } from '@/components/shared/DashboardBand';
@@ -282,7 +282,8 @@ function PositionPanel({ groupId }: { groupId: string }) {
   const { cycle } = useActiveCycle(groupId);
   const heads = membership?.heads ?? null;
   const pending = Number(bal.data?.contributions_pending ?? 0);
-  const capital = bal.loading ? '…' : formatPeso(Number(bal.data?.contributions ?? 0) + pending);
+  // Only approved contributions count; one waiting for approval is noted below.
+  const capital = bal.loading ? '…' : formatPeso(Number(bal.data?.contributions ?? 0));
 
   function goToHeads() {
     router.push({ pathname: '/(app)/[groupId]/heads' as any, params: { groupId } });
@@ -306,7 +307,7 @@ function PositionPanel({ groupId }: { groupId: string }) {
         </View>
         <Text style={{ fontSize: 18, fontFamily: 'Poppins_700Bold', color: semantic.textPrimary, marginTop: 4, letterSpacing: -0.4 }}>{capital}</Text>
         <Text variant="caption" color="secondary" style={{ fontSize: 10.5, marginTop: 1 }} numberOfLines={1}>
-          {pending > 0 ? `incl. ${formatPeso(pending)} pending` : 'contributions'}
+          {pending > 0 ? `+ ${formatPeso(pending)} waiting for approval` : 'contributions'}
         </Text>
       </View>
       <View style={{ width: 1, backgroundColor: semantic.border }} />
@@ -386,7 +387,8 @@ function FundComposition({ groupId }: { groupId: string }) {
 
   const pendingRepaid = Number(fund.data?.pending_loan_repayments ?? 0);
   const pending = Number(fund.data?.pending_contributions ?? 0) + pendingRepaid;
-  const cash = Number(fund.data?.available_cash ?? 0) + pending;
+  // Only approved money counts; anything waiting for approval is noted, not added.
+  const cash = Number(fund.data?.available_cash ?? 0);
   const onLoan = Number(fund.data?.out_on_loan ?? 0);
   const total = cash + onLoan;
   const cashPct = total > 0 ? Math.round((cash / total) * 100) : 0;
@@ -414,8 +416,9 @@ function FundComposition({ groupId }: { groupId: string }) {
 const ACTIONS: { label: string; icon: any; route: string }[] = [
   { label: 'Contributions', icon: ArrowUpCircle, route: 'contributions' },
   { label: 'Loans', icon: Coins, route: 'loans' },
-  { label: 'Group & Officers', icon: Users, route: 'group' },
   { label: 'My Ledger', icon: BarChart3, route: 'reports' },
+  // Four tiles fit the row; Group & Officers is under "See more".
+  { label: 'Expenses', icon: Receipt, route: 'expenses' },
 ];
 
 function RecentActivity({ groupId, onOpen }: { groupId: string; onOpen: (entryId: string) => void }) {

@@ -51,8 +51,8 @@ export default function Disburse() {
   }
 
   const list = loans.data ?? [];
-  // `available` is verified cash — what a release can use (disburse_loan checks it). The header
-  // shows the dashboard's cash on hand, which also counts money approved but not yet verified.
+  // `available` is approved cash — what a release can use (disburse_loan checks it). Payments
+  // still waiting for approval are noted but can't be lent out.
   const summary = useSummary(groupId!);
   const available = Number(liquidity.data?.available_cash ?? 0);
   const unverified = Number(summary.data?.pending_contributions ?? 0) + Number(summary.data?.pending_loan_repayments ?? 0);
@@ -60,12 +60,12 @@ export default function Disburse() {
   const coversAll = available >= totalToRelease;
 
   // Releasing hands the cash out for real, with no undo from this screen —
-  // worth a confirmation. The ledger posting follows once the release is verified.
+  // worth a confirmation. Releasing posts it to the ledger.
   function onDisbursePress(l: Loan) {
     const amount = Number(l.approved_principal ?? l.principal);
     Alert.alert(
       'Release these funds?',
-      `${formatPeso(amount)} to ${loanName(l)}. It posts to the ledger once the release is verified.`,
+      `${formatPeso(amount)} to ${loanName(l)}. It posts to the ledger right away.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Release', onPress: () => onDisburse(l) },
@@ -89,11 +89,11 @@ export default function Disburse() {
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <View style={{ gap: 2 }}>
               <Text variant="caption" style={{ opacity: 0.7, color: semantic.textSecondary }}>Cash on hand</Text>
-              {liquidity.loading ? <ActivityIndicator /> : <Text style={{ fontSize: 22, fontFamily: 'Poppins_700Bold' }}>{formatPeso(available + unverified)}</Text>}
+              {liquidity.loading ? <ActivityIndicator /> : <Text style={{ fontSize: 22, fontFamily: 'Poppins_700Bold' }}>{formatPeso(available)}</Text>}
               {!liquidity.loading && unverified > 0 ? (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                   <Clock3 size={11} color={intent.info.text} />
-                  <Text variant="caption" style={{ color: intent.info.text }}>{formatPeso(unverified)} not verified yet · {formatPeso(available)} can be released</Text>
+                  <Text variant="caption" style={{ color: intent.info.text }}>+ {formatPeso(unverified)} waiting for approval, not counted yet</Text>
                 </View>
               ) : null}
             </View>

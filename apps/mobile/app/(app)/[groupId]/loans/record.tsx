@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { goBack } from '@/lib/navigation';
 import * as ImagePicker from 'expo-image-picker';
-import { Camera, Banknote, AlertTriangle } from 'lucide-react-native';
+import { Camera, Banknote } from 'lucide-react-native';
 import { Text } from '@/components/ui/Text';
 import { Avatar } from '@/components/ui/Avatar';
 import { Button } from '@/components/ui/Button';
@@ -15,6 +15,7 @@ import { semantic, intent, shadowToken } from '@/theme/colors';
 import { formatPeso, toAmountString } from '@/lib/money';
 import { uploadImage } from '@/lib/upload';
 import { useAuth } from '@/context/AuthContext';
+import { useActiveGroup } from '@/context/GroupContext';
 import { headLabel, type PaymentMethod } from '@/api/lending';
 import { useLoan, useSubmitRepayment } from '@/features/lending/lending.hooks';
 import { remainingInterest } from '@/features/lending/remainingInterest';
@@ -51,7 +52,10 @@ export default function RecordLoanRepayment() {
   const loan = data?.loan ?? null;
   const submit = useSubmitRepayment(groupId!);
 
+  const { role } = useActiveGroup();
   const isSelf = !!loan && loan.membership?.member_id === member?.id;
+  // The Treasurer received this cash, so recording it is the approval; anyone else's recording waits (0083).
+  const postsNow = role === 'treasurer' && !isSelf;
   const outstanding = Number(loan?.outstanding_balance ?? 0);
   const rate = Number(loan?.interest_rate ?? 0);
   const payments = data?.payments ?? [];
@@ -114,7 +118,7 @@ export default function RecordLoanRepayment() {
         proof_url,
       });
       if (ok !== undefined) {
-        toast(`${formatPeso(amt)} recorded and posted`);
+        toast(ok.payment?.status === 'paid' ? `${formatPeso(amt)} recorded and posted` : `${formatPeso(amt)} recorded — waiting for the ${isSelf ? 'Organizer' : 'Treasurer'} to approve`);
         goBack(router);
       } else if (submit.error) {
         Alert.alert('Could not record', submit.error.message);
@@ -217,7 +221,7 @@ export default function RecordLoanRepayment() {
 
             <Button label="Record repayment" onPress={onSubmit} loading={saving} disabled={disabled} />
             <Text variant="caption" color="secondary" style={{ textAlign: 'center', marginTop: -8 }}>
-              {!amtNum ? 'Enter the amount received' : tooMuch ? `Only ${formatPeso(maxAmount)} is left to repay` : needsRef ? `A ${methodCfg.refLabel.toLowerCase()} is required` : 'Posts to the ledger right away'}
+              {!amtNum ? 'Enter the amount received' : tooMuch ? `Only ${formatPeso(maxAmount)} is left to repay` : needsRef ? `A ${methodCfg.refLabel.toLowerCase()} is required` : postsNow ? 'Posts to the ledger right away' : `Goes to the ${isSelf ? 'Organizer' : 'Treasurer'} to approve`}
             </Text>
           </>
         )}

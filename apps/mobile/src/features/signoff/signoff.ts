@@ -175,14 +175,22 @@ export function loanChain(borrowerRole: string | null | undefined) {
   };
 }
 
-/** The member's Progress steps for a payment: it posts the moment it's sent (migration 0082). */
+/** Who approves a payment by someone with this role: the Treasurer, or the Organizer for the Treasurer's own (0083). */
+export const paymentApprover = (payerRole: string | null | undefined): Role => (payerRole === 'treasurer' ? 'owner' : 'treasurer');
+
+/** The member's Progress steps for a payment: sent → approved by the {approver} → posted (0083). */
 export function progressSteps(
-  record: { created_at: string },
+  record: { status: string; created_at: string; updated_at?: string | null },
+  approver: string,
   postedSub: string,
   fmt: (iso: string | null | undefined) => string,
 ) {
+  const posted = record.status === 'approved' || record.status === 'paid';
   return [
     { done: true, now: false, title: 'You sent your payment', sub: fmt(record.created_at) },
-    { done: true, now: false, title: 'Posted to the ledger', sub: postedSub },
+    posted
+      ? { done: true, now: false, title: `Approved by the ${approver}`, sub: fmt(record.updated_at ?? null) }
+      : { done: false, now: true, title: `The ${approver} is checking it arrived`, sub: 'Checked against the amount and reference number' },
+    { done: posted, now: false, title: 'Added to the group fund', sub: postedSub },
   ];
 }

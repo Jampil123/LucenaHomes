@@ -224,7 +224,7 @@ async function entryDetail({ groupId, entryId }) {
 
   // The proof behind a payment, so a reversal can be checked against it.
   let proofUrl = null;
-  const proofTable = { contribution: 'contributions', loan_payment: 'loan_payments' }[entityType];
+  const proofTable = { contribution: 'contributions', loan_payment: 'loan_payments', expense: 'expenses' }[entityType];
   if (proofTable && sourceId) {
     const { data: src } = await supabase.from(proofTable).select('proof_url').eq('id', sourceId).maybeSingle();
     proofUrl = await signProofUrl(src?.proof_url ?? null);

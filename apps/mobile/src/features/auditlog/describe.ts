@@ -32,12 +32,12 @@ export function describe(e: AuditLogEntry): { title: string; from?: string; to?:
   const name = s?.name ?? null;
   const entry = s?.entry_ref ?? null;
 
-  // Recording a contribution/repayment. Since migration 0082 it posts right away;
-  // older rows waited for verification.
-  if (e.action === 'recorded') {
+  // Recording a contribution/repayment: posted right away when the Treasurer
+  // recorded cash, otherwise it waits for approval.
+  if (e.action === 'recorded' && e.entity_type !== 'expense') {
     const what = e.entity_type === 'loan_payment' ? `a loan repayment${name ? ` from ${name}` : ''}` : `a contribution${name ? ` for ${name}` : ''}`;
     const posted = a.status === 'approved' || a.status === 'paid';
-    return { title: `Recorded ${what}`, from: '—', to: posted ? `Posted${a.amount ? ` · ${fmtValue(a.amount)}` : ''}` : 'Pending verification', toGood: posted };
+    return { title: `Recorded ${what}`, from: '—', to: posted ? `Posted${a.amount ? ` · ${fmtValue(a.amount)}` : ''}` : 'Waiting for approval', toGood: posted };
   }
 
   // A member says a payment recorded for them isn't right.
@@ -51,13 +51,17 @@ export function describe(e: AuditLogEntry): { title: string; from?: string; to?:
     case 'contribution': {
       const whose = `${name ? `${name}'s` : 'a'} contribution`;
       if (e.action === 'confirmed') return { title: `Confirmed ${whose}`, from: 'Submitted', to: 'Pending verification' };
-      if (isPostingSignoff(e)) return { title: entry ? `Verified contribution ${entry}` : `Verified ${whose}`, from: 'Pending verification', to: 'Verified', toGood: true };
-      return { title: `Returned ${whose}`, from: b.status === 'confirmed' ? 'Pending verification' : 'Submitted', to: 'Returned', toBad: true, reason: a.reason };
+      if (isPostingSignoff(e)) return { title: entry ? `Approved contribution ${entry}` : `Approved ${whose}`, from: 'Waiting for approval', to: 'Posted', toGood: true };
+      return { title: `Rejected ${whose}`, from: 'Waiting for approval', to: 'Rejected', toBad: true, reason: a.reason };
     }
-    case 'expense':
-      return e.action === 'approved'
-        ? { title: 'Approved an expense', from: 'Recorded', to: `Posted · ${fmtValue(a.amount)}`, toGood: true }
-        : { title: 'Returned an expense', from: 'Recorded', to: 'Returned', toBad: true, reason: a.reason };
+    case 'expense': {
+      const amount = fmtValue(a.amount);
+      if (e.action === 'recorded') return { title: 'Recorded an expense', from: '—', to: `Waiting for approval · ${amount}` };
+      if (e.action === 'approved') return { title: a.reimbursement ? 'Paid the Organizer back (expense)' : 'Approved an expense', from: 'Recorded', to: `Posted · ${amount}`, toGood: true };
+      if (e.action === 'resubmitted') return { title: 'Fixed and resubmitted an expense', from: 'Returned', to: `Waiting for approval · ${amount}` };
+      if (e.action === 'cancelled') return { title: 'Cancelled an expense', from: b.status === 'returned' ? 'Returned' : 'Waiting for approval', to: 'Cancelled', toBad: true };
+      return { title: 'Returned an expense', from: 'Recorded', to: 'Returned', toBad: true, reason: a.reason };
+    }
     case 'loan_decision': {
       const loan = `loan ${s?.loan_ref ?? ''}`.trim();
       if (e.action === 'reviewed') return { title: `Cleared ${loan} for release`, from: 'Approved', to: 'Cleared', toGood: true, reason: a.note };
@@ -76,9 +80,9 @@ export function describe(e: AuditLogEntry): { title: string; from?: string; to?:
     }
     case 'loan_payment': {
       const whose = `${name ? `${name}'s` : 'a'} repayment`;
-      if (isPostingSignoff(e)) return { title: entry ? `Verified loan repayment ${entry}` : `Verified ${whose}`, from: 'Pending verification', to: 'Verified', toGood: true };
+      if (isPostingSignoff(e)) return { title: entry ? `Approved loan repayment ${entry}` : `Approved ${whose}`, from: 'Waiting for approval', to: 'Posted', toGood: true };
       if (e.action === 'confirmed') return { title: `Confirmed ${whose}`, from: 'Submitted', to: 'Pending verification' };
-      return { title: `Returned ${whose}`, from: b.status === 'confirmed' ? 'Pending verification' : 'Submitted', to: 'Returned', toBad: true, reason: a.reason };
+      return { title: `Rejected ${whose}`, from: 'Waiting for approval', to: 'Rejected', toBad: true, reason: a.reason };
     }
     case 'membership_role':
       if (e.action === 'role_revoked') return { title: 'Revoked an officer role', from: (b.role ? roleLabel(b.role) : 'Officer'), to: 'Member', toBad: true };
@@ -177,7 +181,7 @@ export function isPostingSignoff(e: AuditLogEntry): boolean {
   switch (e.entity_type) {
     // Since migration 0082 a payment posts when it's recorded; older rows were posted on verify.
     case 'contribution': return e.action === 'verified' || (e.action === 'recorded' && a.status === 'approved') || (e.action === 'approved' && a.status === 'approved');
-    case 'loan_payment': return e.action === 'verified' || (e.action === 'recorded' && a.status === 'paid') || (e.action === 'confirmed' && a.status === 'paid');
+    case 'loan_payment': return e.action === 'verified' || ((e.action === 'recorded' || e.action === 'approved' || e.action === 'confirmed') && a.status === 'paid');
     case 'loan_disbursement': return e.action === 'verified' || (e.action === 'disbursed' && a.posted === true);
     case 'withdrawal': return e.action === 'verified' || (e.action === 'released' && a.posted === true);
     case 'reversal_request': return e.action === 'verified' || e.action === 'finalized';

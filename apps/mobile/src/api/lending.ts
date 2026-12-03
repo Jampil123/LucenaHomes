@@ -24,7 +24,7 @@ import type { ProofReading } from './contributions';
 // 0041) — distinct from 'rejected', which is an Owner decision. 'defaulted' is
 // in the DB enum but no code path ever sets it — dead status, kept for parity.
 export type LoanStatus = 'pending' | 'approved' | 'active' | 'paid' | 'rejected' | 'cancelled' | 'defaulted';
-/** Submitting posts right away (migration 0082), so new repayments land as 'paid'. 'submitted'/'confirmed' only appear on rows from before then. */
+/** 'submitted' = waiting for approval (0083); 'paid' = posted. 'confirmed' only appears on older rows. */
 export type LoanPaymentStatus = 'scheduled' | 'submitted' | 'confirmed' | 'approved' | 'paid' | 'late' | 'partial' | 'rejected';
 export type PaymentMethod = 'gcash' | 'cash' | 'bank_transfer' | 'other';
 
@@ -137,7 +137,7 @@ export interface LoanPayment {
   recorded_by: string | null;
   /** Who recorded this repayment (the member who submitted it, or the officer who recorded it directly). */
   recorder: { full_name: string } | null;
-  /** Who verified it under the old two-step flow; null for anything posted since migration 0082. */
+  /** Who approved it — the Treasurer, or the Organizer for the Treasurer's own loan. */
   verifier: { full_name: string } | null;
   /** Old two-step flow only: who confirmed the repayment arrived. */
   confirmed_by?: string | null;
@@ -251,10 +251,10 @@ export interface SubmitRepaymentInput {
 }
 
 /**
- * POST — submit a repayment; it posts to the ledger right away (migration
- * 0082). Either the borrower paying their own, or an officer recording one on
- * the borrower's behalf (server tags it is_walk_in based on whether the
- * caller owns the loan).
+ * POST — submit a repayment. It waits for approval (0083), except cash the
+ * Treasurer records, which posts right away. Either the borrower paying their
+ * own, or an officer recording one on the borrower's behalf (server tags it
+ * is_walk_in based on whether the caller owns the loan).
  */
 export function submitRepayment(groupId: string, loanId: string, input: SubmitRepaymentInput) {
   return api.post<{ message: string; payment: LoanPayment }>(
@@ -273,6 +273,16 @@ export async function listRepayments(groupId: string, status?: LoanPaymentStatus
 export async function checkDuplicateExternalReference(groupId: string, ref: string) {
   const res = await api.get<{ duplicate: boolean }>(`/api/groups/${groupId}/repayments/check-reference`, { ref });
   return res.duplicate;
+}
+
+/** POST — approve a pending repayment (the Treasurer; the Organizer for the Treasurer's own loan). Posts it. */
+export function approveRepayment(groupId: string, paymentId: string) {
+  return api.post<{ message: string; ledgerEntry: unknown }>(`/api/groups/${groupId}/repayments/${paymentId}/approve`);
+}
+
+/** POST — reject a pending repayment with a reason the borrower sees. Nothing was posted. */
+export function rejectRepayment(groupId: string, paymentId: string, reason: string) {
+  return api.post<{ message: string; payment: LoanPayment }>(`/api/groups/${groupId}/repayments/${paymentId}/reject`, { reason });
 }
 
 /** POST — read (or re-read) a repayment's proof now. */

@@ -7,7 +7,7 @@ import { Text } from '@/components/ui/Text';
 import { Button } from '@/components/ui/Button';
 import { semantic, intent } from '@/theme/colors';
 import { useActiveGroup } from '@/context/GroupContext';
-import { progressSteps } from '@/features/signoff/signoff';
+import { progressSteps, paymentApprover, ROLE_NAME } from '@/features/signoff/signoff';
 import { useLoans, useLoan } from '@/features/lending/lending.hooks';
 import { useSignedProofUrl } from '@/hooks/useSignedProofUrl';
 import { AmountBlock, Badge, BlockedState, CloseHeader, SectionHead } from '@/features/payments/PaymentPage';
@@ -73,14 +73,14 @@ export default function RepaymentStatus() {
         <AmountBlock
           label="Submitted"
           amount={current.amount}
-          badge={<Badge tone="info" label="Posted" Icon={Clock3} />}
+          badge={<Badge tone="info" label="Waiting for approval" Icon={Clock3} />}
           meta={<>Sent <Text style={{ fontFamily: 'Poppins_500Medium', color: semantic.textPrimary }}>{shortDate(current.created_at)}</Text>{current.external_reference ? ` · ref ${current.external_reference}` : ''}</>}
           note={loan?.purpose ?? undefined}
         />
 
         <SectionHead title="Progress" />
         <View style={{ gap: 4 }}>
-          {progressSteps(current, 'Comes off what you still owe on your loan', shortDate).map((s, i, arr) => (
+          {progressSteps(current, ROLE_NAME[paymentApprover(membership?.role)], 'Comes off what you still owe on your loan', shortDate).map((s, i, arr) => (
             <View key={s.title} style={{ flexDirection: 'row', gap: 12 }}>
               <View style={{ alignItems: 'center', width: 24 }}>
                 <View style={{

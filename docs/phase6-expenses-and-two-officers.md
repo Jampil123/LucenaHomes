@@ -1,6 +1,6 @@
 # Phase 6 — Group Expenses & the Two-Officer Model (Plan)
 
-> Status: **Steps 1–3 (Auditor removal) built, not yet deployed — see §9. Steps 4–5 (Expenses) next.**
+> Status: **Steps 1–3 live (0082). Payment approval (0083) and Expenses (0084, steps 4–5) built, not yet deployed — see §9.**
 >
 > Two changes, planned together because they depend on each other:
 >
@@ -239,7 +239,7 @@ flows.
   and would eat into capital. Check how `distribution_breakdown()` handles
   negative net income, and show a warning on the preview.
 
-### 4.6 Data model (new migration `0083_expenses.sql`)
+### 4.6 Data model (new migration `0084_expenses.sql`)
 
 ```sql
 create type expense_status as enum
@@ -470,7 +470,7 @@ Update `docs/ERD.md`, the role tables in the README, and the help center.
 | 1 | Migration 0082: direct posting for money in and releases, new approver rules, mid-flow items finished, Auditors→Members, role type without `auditor`, Auditor tables dropped, policies replaced | Database has only three roles and no verify steps |
 | 2 | API: same flows, confirm/verify endpoints and Auditor modules deleted, gates fixed | Server matches |
 | 3 | Mobile + admin: Auditor dashboard, sign-off and verify screens deleted, to-do lists rebuilt, inline checks added, copy cleaned | App matches |
-| 4 | Expenses: DB (`0083_expenses.sql`) + API | — |
+| 4 | Expenses: DB (`0084_expenses.sql`) + API | — |
 | 5 | Expenses: mobile screens, shortcuts, dashboards, reports, year-end line | Feature live |
 
 Steps 1–3 ship **together in one release**. An app build that still knows
@@ -666,4 +666,40 @@ Where the build differs from the plan above:
   (Auditor-only flows) were deleted; `e2e-test.js`, `load-test-50.js`, m3, m5
   and m6 were updated. Several older scripts still point at a previous Supabase
   project and were already out of date.
+
+### Change after testing (2026-12-03): payments need approval again
+
+Testing showed payments counting in the group fund before anyone had checked
+the money arrived. Migration `0083_payments_need_approval.sql` changes §3.1:
+
+- A contribution or loan repayment waits as **Pending** and doesn't count in
+  the group fund until approved. The **Treasurer** approves everyone's; the
+  **Organizer** approves the Treasurer's own. The approver can reject it with a
+  reason, and the member pays again.
+- **Cash the Treasurer records in person** is approved on recording, because
+  the Treasurer is the one who received it.
+- Dashboards show pending amounts only as a "+ ₱X waiting for approval" note,
+  never inside cash on hand, fund value or a member's capital.
+- The Treasurer's Contributions and Loan repayments screens have a **Pending**
+  tab with Approve / Reject; payments to approve also appear in each officer's
+  Pending actions.
+
+Loans, withdrawals and corrections are unchanged. Expenses move to `0084`.
+
+### Expenses built (steps 4–5)
+
+- Migration `0084_expenses.sql`: `expenses` table (numbered EX-0001 per group),
+  `approve_expense` (cash check, posts one ledger debit), corrections set an
+  expense to `reversed`, members read posted expenses and their receipts only.
+- API `modules/expenses`: list, summary, detail, record, fix & resubmit,
+  approve, return, cancel. Paying the Organizer back posts on the Treasurer's
+  record and notifies every member (D5); expenses of ₱1,000 or more notify every
+  member (D9 — a fixed threshold for now, not yet a cycle setting).
+- App: Expenses list (totals by category this cycle), record/fix form with
+  receipt photo or a no-receipt reason, detail with Approve / Return / Fix /
+  Cancel / Request correction. Linked from Shortcuts, every dashboard, More,
+  the officers' pending actions, the Treasurer's cash card ("Expenses paid"),
+  the group ledger, and the year-end preview (expenses line + loss warning).
+- Member dashboard: its four-tile row now shows Expenses in place of
+  Group & Officers, which stays under "See more".
 

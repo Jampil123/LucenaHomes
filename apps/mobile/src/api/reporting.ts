@@ -15,13 +15,13 @@ export interface GroupSummary {
   total_expenses: Money;
   total_distributions: Money;
   available_cash: Money;
-  /** Contributions the treasurer approved but not yet verified — shown on dashboards as pending, never in the ledger figures above. */
+  /** Contributions waiting for approval (0083) — shown as a note on dashboards, never counted in the figures above. */
   pending_contributions: Money;
-  /** Loan repayments approved by the treasurer but not yet verified — same treatment as pending_contributions. */
+  /** Loan repayments waiting for approval — same treatment as pending_contributions. */
   pending_loan_repayments: Money;
-  /** Loans released but not yet verified. Already taken out of available_cash; not yet in total_loan_disbursements. */
+  /** Older releases still waiting to post (none since 0082, which posts on release). */
   pending_loan_releases: Money;
-  /** Principal still with borrowers: active loans' outstanding balance (released counts before it's verified), less approved repayments' principal. */
+  /** Principal still with borrowers: active loans' outstanding balance (approved repayments already taken off). */
   out_on_loan: Money;
   active_members: number;
   /** Sum of heads across active members — NOT active_members (a plain count). What year-end distribution actually splits available_cash by. */
@@ -42,7 +42,7 @@ export interface MemberBalance {
 /** The caller's own balance in this group. Shape — verify. */
 export interface MyBalance {
   contributions: Money;
-  /** The caller's contributions approved by the treasurer, still awaiting verification. */
+  /** The caller's contributions waiting for approval — not counted in `contributions` yet. */
   contributions_pending: Money;
   loan_outstanding: Money;
   balance: Money;
